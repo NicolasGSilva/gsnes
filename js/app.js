@@ -640,10 +640,14 @@ function selectGameIndex(idx, playSound = true) {
   if (clamped !== state.selectedIdx && playSound) sfx.play('move');
   state.selectedIdx = clamped;
 
-  $('coverflowTrack').querySelectorAll('.game-tile').forEach((el, i) => {
+  const track = $('coverflowTrack');
+  track.querySelectorAll('.game-tile').forEach((el, i) => {
     const sel = i === clamped;
     el.classList.toggle('selected', sel);
-    if (sel) el.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
+    if (sel) {
+      const targetLeft = el.offsetLeft - (track.clientWidth - el.clientWidth) / 2;
+      track.scrollTo({ left: Math.max(0, targetLeft), behavior: 'smooth' });
+    }
   });
   updateSelectedDetails(games[clamped]);
 }

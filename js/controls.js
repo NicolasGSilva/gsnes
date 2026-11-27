@@ -68,25 +68,25 @@ export const BUTTON_STYLES = {
   nintendo: {
     label: 'Nintendo',
     x: { txt: 'X', sub: '' },
-    y: { txt: 'Y', sub: 'CORRER' },
+    y: { txt: 'Y', sub: '' },
     a: { txt: 'A', sub: '' },
-    b: { txt: 'B', sub: 'PULO' },
+    b: { txt: 'B', sub: '' },
     l: 'L', r: 'R', combo: 'Y+B'
   },
   xbox: {
     label: 'Xbox',
     x: { txt: 'Y', sub: '' },
-    y: { txt: 'X', sub: 'CORRER' },
+    y: { txt: 'X', sub: '' },
     a: { txt: 'B', sub: '' },
-    b: { txt: 'A', sub: 'PULO' },
+    b: { txt: 'A', sub: '' },
     l: 'LB', r: 'RB', combo: 'X+A'
   },
   playstation: {
     label: 'PlayStation',
     x: { txt: '△', sub: '' },
-    y: { txt: '□', sub: 'CORRER' },
+    y: { txt: '□', sub: '' },
     a: { txt: '○', sub: '' },
-    b: { txt: '✕', sub: 'PULO' },
+    b: { txt: '✕', sub: '' },
     l: 'L1', r: 'R1', combo: '□+✕'
   }
 };
