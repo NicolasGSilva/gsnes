@@ -1,0 +1,1288 @@
+/* GSNES — Phase 1: Aurora 360 Console Dashboard + Mobile SNES Player */
+
+:root {
+  --bg: #080c14;
+  --surface: rgba(18, 25, 38, 0.86);
+  --surface-solid: #121926;
+  --border: rgba(255, 255, 255, 0.1);
+  --border-hi: rgba(56, 217, 105, 0.55);
+  --text: #f3f6fc;
+  --muted: #98a6c0;
+  --accent: #22c55e;
+  --accent-dark: #15803d;
+  --snes-red: #dc2626;
+  --snes-yellow: #eab308;
+  --snes-green: #16a34a;
+  --snes-blue: #2563eb;
+}
+
+* {
+  box-sizing: border-box;
+  -webkit-tap-highlight-color: transparent;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+html, body {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: var(--bg);
+  color: var(--text);
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+}
+
+.screen {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  transition: opacity 0.22s ease;
+}
+
+.screen.hidden {
+  display: none;
+}
+
+/* =========================================================================
+   SCREEN 1: PROFILES (XBOX 360 SIGN-IN VIBE)
+   ========================================================================= */
+#screenProfiles {
+  background: radial-gradient(circle at 50% 15%, #16243a 0%, #080c14 70%);
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  gap: 28px;
+}
+
+.boot-logo {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+
+.boot-ring {
+  width: 52px;
+  height: 52px;
+  border-radius: 50%;
+  border: 4px solid var(--accent);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 900;
+  font-size: 20px;
+  color: var(--accent);
+  box-shadow: 0 0 24px rgba(34, 197, 94, 0.35), inset 0 0 12px rgba(34, 197, 94, 0.25);
+}
+
+.boot-title h1 {
+  margin: 0;
+  font-size: 26px;
+  font-weight: 900;
+  letter-spacing: 0.08em;
+}
+
+.boot-title p {
+  margin: 2px 0 0;
+  font-size: 12px;
+  color: var(--muted);
+  letter-spacing: 0.04em;
+}
+
+.profile-grid {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 16px;
+  max-width: 760px;
+  width: 100%;
+}
+
+.profile-card {
+  width: 148px;
+  padding: 18px 14px;
+  border-radius: 16px;
+  background: var(--surface);
+  border: 2px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  cursor: pointer;
+  transition: transform 0.15s, border-color 0.15s, box-shadow 0.15s;
+}
+
+.profile-card:hover, .profile-card.focused {
+  transform: translateY(-4px) scale(1.03);
+  border-color: var(--accent);
+  box-shadow: 0 14px 32px rgba(0, 0, 0, 0.5), 0 0 0 1px var(--accent);
+}
+
+.profile-avatar {
+  width: 64px;
+  height: 64px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 30px;
+  background: rgba(255, 255, 255, 0.08);
+  border: 2px solid rgba(255, 255, 255, 0.18);
+}
+
+.profile-name {
+  font-size: 14px;
+  font-weight: 700;
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+
+.profile-meta {
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.profile-add {
+  border-style: dashed;
+  color: var(--muted);
+}
+
+/* Modal */
+.modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  background: rgba(4, 7, 13, 0.78);
+  backdrop-filter: blur(8px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 18px;
+}
+
+.modal-backdrop.hidden { display: none; }
+
+.modal-card {
+  width: 100%;
+  max-width: 400px;
+  background: var(--surface-solid);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  padding: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.65);
+}
+
+.modal-card h2 {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 800;
+}
+
+.field-input {
+  width: 100%;
+  padding: 11px 13px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: #0b101b;
+  color: var(--text);
+  font-size: 14px;
+  outline: none;
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+.field-input:focus { border-color: var(--accent); }
+
+.avatar-picker {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.avatar-opt {
+  width: 40px;
+  height: 40px;
+  border-radius: 10px;
+  border: 2px solid var(--border);
+  background: #0b101b;
+  font-size: 20px;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.avatar-opt.selected { border-color: var(--accent); background: rgba(34, 197, 94, 0.16); }
+
+.modal-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+/* Buttons */
+.btn {
+  appearance: none;
+  border: 1px solid var(--border);
+  background: rgba(255, 255, 255, 0.08);
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 700;
+  padding: 10px 15px;
+  border-radius: 10px;
+  cursor: pointer;
+  transition: transform 0.08s, background 0.12s;
+}
+
+.btn:active { transform: translateY(1px); }
+.btn-primary {
+  background: var(--accent);
+  border-color: var(--accent-dark);
+  color: #05200e;
+}
+.btn-danger {
+  background: rgba(220, 38, 38, 0.22);
+  border-color: rgba(220, 38, 38, 0.45);
+  color: #fecaca;
+}
+
+/* =========================================================================
+   SCREEN 2: AURORA 360 DASHBOARD
+   ========================================================================= */
+#screenDash {
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+  background: #080c14;
+}
+
+.dash-backdrop {
+  position: absolute;
+  inset: -24px;
+  background-size: cover;
+  background-position: center;
+  filter: blur(26px) brightness(0.35) saturate(1.25);
+  transition: background-image 0.35s ease;
+  z-index: 0;
+}
+
+.dash-vignette {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(180deg, rgba(8, 12, 20, 0.82) 0%, rgba(8, 12, 20, 0.25) 45%, rgba(8, 12, 20, 0.94) 100%);
+  z-index: 1;
+}
+
+.dash-inner {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  width: 100%;
+  padding: max(10px, env(safe-area-inset-top)) max(14px, env(safe-area-inset-right)) max(12px, env(safe-area-inset-bottom)) max(14px, env(safe-area-inset-left));
+  gap: 10px;
+}
+
+.dash-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.user-pill {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 12px 5px 6px;
+  border-radius: 999px;
+  background: rgba(18, 25, 38, 0.85);
+  border: 1px solid var(--border);
+  cursor: pointer;
+}
+
+.user-pill .av {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 16px;
+  background: rgba(255, 255, 255, 0.1);
+}
+
+.user-pill span { font-size: 13px; font-weight: 700; }
+
+.filter-tabs {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  background: rgba(18, 25, 38, 0.72);
+  padding: 4px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+}
+
+.ftab {
+  appearance: none;
+  border: none;
+  background: transparent;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 700;
+  padding: 6px 12px;
+  border-radius: 999px;
+  cursor: pointer;
+}
+
+.ftab.active {
+  background: var(--accent);
+  color: #05200e;
+}
+
+.dash-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.clock {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Cover Flow Ribbon */
+.coverflow-stage {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  position: relative;
+  overflow: hidden;
+}
+
+.coverflow-track {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  padding: 18px calc(50% - 105px);
+  overflow-x: auto;
+  scroll-snap-type: x mandatory;
+  scroll-behavior: smooth;
+  scrollbar-width: none;
+  width: 100%;
+}
+
+.coverflow-track::-webkit-scrollbar { display: none; }
+
+.game-tile {
+  flex: 0 0 210px;
+  scroll-snap-align: center;
+  border-radius: 14px;
+  background: #141c2e;
+  border: 2px solid rgba(255, 255, 255, 0.12);
+  overflow: hidden;
+  cursor: pointer;
+  transform: scale(0.88);
+  opacity: 0.65;
+  transition: transform 0.22s ease, opacity 0.22s ease, border-color 0.22s ease, box-shadow 0.22s ease;
+  position: relative;
+}
+
+.game-tile.selected {
+  transform: scale(1.04);
+  opacity: 1;
+  border-color: var(--accent);
+  box-shadow: 0 20px 44px rgba(0, 0, 0, 0.7), 0 0 0 2px rgba(34, 197, 94, 0.45);
+}
+
+.tile-art {
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  background: linear-gradient(135deg, #1d2842 0%, #0e1424 100%);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  position: relative;
+  overflow: hidden;
+}
+
+.tile-art img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.tile-fallback {
+  padding: 16px;
+  text-align: center;
+  font-weight: 800;
+  font-size: 14px;
+  color: #cbd5e1;
+  line-height: 1.3;
+}
+
+.tile-fav {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  background: rgba(0, 0, 0, 0.65);
+  border-radius: 999px;
+  padding: 3px 7px;
+  font-size: 11px;
+  color: #facc15;
+}
+
+.tile-label {
+  padding: 10px 12px;
+  font-size: 13px;
+  font-weight: 800;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  background: rgba(12, 17, 28, 0.92);
+}
+
+/* Empty Library State */
+.empty-library {
+  width: 100%;
+  max-width: 440px;
+  margin: 0 auto;
+  text-align: center;
+  background: var(--surface);
+  border: 2px dashed rgba(255, 255, 255, 0.18);
+  border-radius: 18px;
+  padding: 28px 22px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+}
+
+.empty-library h2 { margin: 0; font-size: 18px; }
+.empty-library p { margin: 0; font-size: 13px; color: var(--muted); line-height: 1.5; }
+
+/* Aurora Bottom Details Dock */
+.details-dock {
+  background: var(--surface);
+  backdrop-filter: blur(14px);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  padding: 14px 16px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+.details-dock.hidden { display: none; }
+
+.details-info {
+  flex: 1;
+  min-width: 220px;
+}
+
+.details-title {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 900;
+}
+
+.details-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 5px 0 6px;
+}
+
+.chip {
+  font-size: 11px;
+  font-weight: 700;
+  padding: 2px 8px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.08);
+  color: #cbd5e1;
+}
+
+.details-summary {
+  margin: 0;
+  font-size: 12.5px;
+  color: var(--muted);
+  line-height: 1.45;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.details-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.toast {
+  position: fixed;
+  top: max(14px, env(safe-area-inset-top));
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 95;
+  background: #162236;
+  border: 1px solid var(--accent);
+  color: #fff;
+  padding: 9px 16px;
+  border-radius: 999px;
+  font-size: 12.5px;
+  font-weight: 700;
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.6);
+  display: none;
+}
+
+.toast.show { display: block; }
+
+/* =========================================================================
+   SCREEN 3: SNES PLAYER + CRT FILTER + PRO MULTI-TOUCH
+   ========================================================================= */
+#screenPlay {
+  background: #000;
+  padding: 0;
+}
+
+.play-viewport {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+}
+
+.canvas-box {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  flex: 1;
+  min-height: 0;
+  background: #000;
+}
+
+canvas#emuCanvas {
+  max-width: 100%;
+  max-height: 100%;
+  width: auto;
+  height: 100%;
+  aspect-ratio: 4 / 3;
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+  display: block;
+}
+
+canvas#emuCanvas.aspect-wide { aspect-ratio: 16 / 9; }
+canvas#emuCanvas.aspect-full { width: 100%; height: 100%; aspect-ratio: auto; }
+canvas#emuCanvas.filter-smooth { image-rendering: auto; }
+
+.crt-overlay {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  display: none;
+  background: repeating-linear-gradient(
+    to bottom,
+    rgba(0, 0, 0, 0) 0px,
+    rgba(0, 0, 0, 0) 2px,
+    rgba(0, 0, 0, 0.34) 3px,
+    rgba(0, 0, 0, 0.34) 4px
+  );
+}
+
+.crt-overlay.active { display: block; }
+
+/* Floating Guide & Quick Action Bar */
+.play-top-hud {
+  position: absolute;
+  top: max(8px, env(safe-area-inset-top));
+  left: max(10px, env(safe-area-inset-left));
+  right: max(10px, env(safe-area-inset-right));
+  z-index: 30;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  pointer-events: none;
+}
+
+.hud-group {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  pointer-events: auto;
+}
+
+.guide-btn {
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  border: 2px solid var(--accent);
+  background: rgba(10, 16, 28, 0.82);
+  color: var(--accent);
+  font-weight: 900;
+  font-size: 15px;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 0 14px rgba(34, 197, 94, 0.35);
+}
+
+.hud-pill {
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  background: rgba(10, 16, 28, 0.72);
+  color: #e2e8f0;
+  font-size: 11px;
+  font-weight: 800;
+  padding: 6px 10px;
+  border-radius: 999px;
+  cursor: pointer;
+}
+
+.hud-pill.active {
+  background: var(--accent);
+  color: #05200e;
+  border-color: var(--accent);
+}
+
+/* Touch Controller Overlay */
+.touch-overlay {
+  --touch-opacity: 0.82;
+  width: 100%;
+  padding: 8px max(12px, env(safe-area-inset-right)) max(12px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
+  background: #0d121d;
+  border-top: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  touch-action: none;
+  z-index: 20;
+}
+
+body.gamepad-active .touch-overlay:not(.editing) {
+  display: none;
+}
+
+.touch-overlay.hidden-touch:not(.editing) {
+  display: none;
+}
+
+.touch-draggable {
+  opacity: var(--touch-opacity);
+  transform-origin: center center;
+}
+
+.touch-overlay.editing .touch-draggable {
+  outline: 2px dashed var(--accent);
+  outline-offset: 4px;
+  border-radius: 14px;
+}
+
+.t-shoulders {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.sh-btn {
+  width: 84px;
+  height: 30px;
+  border-radius: 10px;
+  border: 1px solid #415075;
+  background: linear-gradient(180deg, #2d3954 0%, #1c2538 100%);
+  color: #e2e8f0;
+  font-size: 12px;
+  font-weight: 800;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 3px 0 #0f1422;
+  touch-action: none;
+}
+
+.sh-btn.pressed { transform: translateY(2px); background: #41547d; }
+
+.t-mid {
+  display: flex;
+  gap: 8px;
+}
+
+.t-pill {
+  border: 1px solid #3c4a6b;
+  background: #232d45;
+  color: #cbd5e1;
+  font-size: 10px;
+  font-weight: 800;
+  padding: 6px 11px;
+  border-radius: 999px;
+  touch-action: none;
+}
+
+.t-pill.pressed { background: #41547d; color: #fff; }
+
+.t-main-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 2px 4px;
+}
+
+.dpad-box {
+  position: relative;
+  width: 136px;
+  height: 136px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid #2b3754;
+  touch-action: none;
+}
+
+.dpad-bar {
+  position: absolute;
+  background: #253048;
+  border: 1px solid #3f4f75;
+  border-radius: 8px;
+  pointer-events: none;
+}
+
+.dpad-bar.v { left: 46px; top: 10px; width: 44px; height: 116px; }
+.dpad-bar.h { left: 10px; top: 46px; width: 116px; height: 44px; }
+
+.dpad-ind {
+  position: absolute;
+  width: 34px;
+  height: 34px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 15px;
+  color: #94a3b8;
+  pointer-events: none;
+  border-radius: 6px;
+}
+
+.dpad-ind.active { color: #fff; background: rgba(34, 197, 94, 0.45); }
+.dpad-ind.u { left: 51px; top: 11px; }
+.dpad-ind.d { left: 51px; bottom: 11px; }
+.dpad-ind.l { left: 11px; top: 51px; }
+.dpad-ind.r { right: 11px; top: 51px; }
+
+.abxy-cluster {
+  position: relative;
+  width: 156px;
+  height: 146px;
+  touch-action: none;
+}
+
+.snes-btn {
+  position: absolute;
+  width: 50px;
+  height: 50px;
+  border-radius: 50%;
+  border: 2px solid rgba(255, 255, 255, 0.22);
+  color: #fff;
+  font-size: 15px;
+  font-weight: 900;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  line-height: 1;
+  touch-action: none;
+}
+
+.snes-btn small { font-size: 7.5px; opacity: 0.9; margin-top: 2px; }
+.snes-btn.pressed { transform: translateY(2px) scale(0.95); filter: brightness(1.18); }
+
+.snes-x { left: 53px; top: 0; background: var(--snes-blue); box-shadow: 0 4px 0 #163b8c; }
+.snes-y { left: 4px; top: 46px; background: var(--snes-green); box-shadow: 0 4px 0 #11662c; }
+.snes-a { right: 4px; top: 46px; background: var(--snes-red); box-shadow: 0 4px 0 #8a1414; }
+.snes-b { left: 53px; bottom: 2px; background: var(--snes-yellow); color: #1c1304; box-shadow: 0 4px 0 #946d04; }
+
+.combo-btn {
+  position: absolute;
+  left: -46px;
+  bottom: 10px;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  border: 2px solid rgba(255, 255, 255, 0.28);
+  background: linear-gradient(135deg, var(--snes-green) 0%, var(--snes-yellow) 100%);
+  color: #09130a;
+  font-size: 11px;
+  font-weight: 900;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 3px 0 #0f172a;
+  touch-action: none;
+}
+
+.combo-btn.hidden { display: none; }
+.combo-btn.pressed { transform: translateY(2px) scale(0.95); }
+
+/* Touch Editor Bar */
+.editor-bar {
+  position: fixed;
+  top: max(10px, env(safe-area-inset-top));
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 60;
+  background: rgba(14, 20, 34, 0.95);
+  border: 1px solid var(--accent);
+  border-radius: 14px;
+  padding: 10px 14px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  max-width: 94vw;
+}
+
+.editor-bar.hidden { display: none; }
+.editor-bar label { font-size: 11px; font-weight: 700; display: flex; align-items: center; gap: 6px; }
+
+/* =========================================================================
+   XBOX 360 GUIDE MENU OVERLAY
+   ========================================================================= */
+.guide-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 70;
+  background: rgba(5, 9, 17, 0.78);
+  backdrop-filter: blur(10px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 14px;
+}
+
+.guide-overlay.hidden { display: none; }
+
+.guide-modal {
+  width: 100%;
+  max-width: 540px;
+  max-height: 90dvh;
+  overflow-y: auto;
+  background: #111827;
+  border: 1px solid var(--border-hi);
+  border-radius: 18px;
+  padding: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  box-shadow: 0 24px 70px rgba(0, 0, 0, 0.75);
+}
+
+.guide-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  border-bottom: 1px solid var(--border);
+  padding-bottom: 10px;
+}
+
+.guide-head h2 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 900;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.guide-section-title {
+  font-size: 11px;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--muted);
+  margin: 2px 0 -6px;
+}
+
+.states-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+
+.state-slot {
+  background: #0a0f1c;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+.state-thumb {
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  background: #141c2e;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 11px;
+  color: var(--muted);
+  overflow: hidden;
+}
+
+.state-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+
+.state-btns {
+  display: flex;
+  border-top: 1px solid var(--border);
+}
+
+.state-btns button {
+  flex: 1;
+  border: none;
+  background: transparent;
+  color: var(--text);
+  font-size: 10.5px;
+  font-weight: 700;
+  padding: 6px 2px;
+  cursor: pointer;
+}
+
+.state-btns button:first-child { border-right: 1px solid var(--border); color: var(--accent); }
+.state-btns button:disabled { opacity: 0.35; cursor: not-allowed; }
+
+.opt-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  background: rgba(255, 255, 255, 0.04);
+  padding: 9px 12px;
+  border-radius: 10px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.seg-group {
+  display: flex;
+  gap: 4px;
+}
+
+.seg-btn {
+  border: 1px solid var(--border);
+  background: #0b101b;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 700;
+  padding: 5px 9px;
+  border-radius: 7px;
+  cursor: pointer;
+}
+
+.seg-btn.active { background: var(--accent); color: #05200e; border-color: var(--accent); }
+
+.guide-footer {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+/* Landscape Mobile Overlay Mode */
+@media (max-height: 520px) and (orientation: landscape) {
+  .touch-overlay {
+    position: absolute;
+    inset: 0;
+    background: transparent;
+    border: none;
+    justify-content: space-between;
+    pointer-events: none;
+    padding: 46px max(12px, env(safe-area-inset-right)) max(8px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
+  }
+  .t-shoulders, .t-main-row { pointer-events: none; }
+  .touch-draggable { pointer-events: auto; }
+  .game-tile { flex: 0 0 156px; }
+  .coverflow-track { padding: 8px calc(50% - 78px); }
+  .details-summary { display: none; }
+}
+
+/* =========================================================================
+   THEME PICKER MODAL
+   ========================================================================= */
+.theme-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 8px;
+}
+
+.theme-opt {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 11px 13px;
+  border-radius: 12px;
+  border: 2px solid var(--border);
+  background: #0b101b;
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.14s, transform 0.1s;
+}
+
+.theme-opt:active { transform: scale(0.98); }
+.theme-opt.selected { border-color: var(--accent); background: rgba(255, 255, 255, 0.06); }
+
+.theme-swatch {
+  width: 38px;
+  height: 38px;
+  border-radius: 10px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 900;
+  font-size: 13px;
+  color: #fff;
+}
+
+.theme-meta strong { display: block; font-size: 13.5px; }
+.theme-meta small { display: block; font-size: 11px; color: var(--muted); margin-top: 2px; }
+
+/* =========================================================================
+   THEME 2: NINTENDO SWITCH
+   ========================================================================= */
+body[data-theme="switch"] {
+  --bg: #22242a;
+  --surface: rgba(40, 43, 50, 0.94);
+  --surface-solid: #282b32;
+  --accent: #00d4ff;
+  --accent-dark: #009ec2;
+  --border-hi: #00d4ff;
+}
+
+body[data-theme="switch"] .dash-backdrop {
+  filter: blur(42px) brightness(0.22) saturate(0.75);
+}
+
+body[data-theme="switch"] .dash-vignette {
+  background: rgba(34, 36, 42, 0.84);
+}
+
+body[data-theme="switch"] .game-tile {
+  flex: 0 0 190px;
+  border-radius: 6px;
+  transform: scale(0.95);
+  opacity: 0.9;
+  border-width: 4px;
+  border-color: transparent;
+}
+
+body[data-theme="switch"] .game-tile.selected {
+  transform: scale(1.03);
+  border-color: #00d4ff;
+  box-shadow: 0 0 0 2px #00d4ff, 0 14px 28px rgba(0, 0, 0, 0.45);
+}
+
+body[data-theme="switch"] .tile-art {
+  aspect-ratio: 1 / 1;
+}
+
+body[data-theme="switch"] .tile-label {
+  text-align: center;
+  color: #00d4ff;
+  background: #2b2e36;
+}
+
+body[data-theme="switch"] .details-dock {
+  border-radius: 999px;
+  padding: 10px 18px;
+}
+
+body[data-theme="switch"] .details-summary { display: none; }
+
+/* =========================================================================
+   THEME 3: PLAYSTATION 5 (TOP STRIP + FULLSCREEN HERO ART)
+   ========================================================================= */
+body[data-theme="ps5"] {
+  --bg: #070d1a;
+  --surface: rgba(12, 18, 34, 0.72);
+  --surface-solid: #0f172a;
+  --accent: #ffffff;
+  --accent-dark: #cbd5e1;
+  --border-hi: rgba(255, 255, 255, 0.6);
+}
+
+body[data-theme="ps5"] .dash-backdrop {
+  inset: 0;
+  filter: blur(2px) brightness(0.68) saturate(1.12);
+}
+
+body[data-theme="ps5"] .dash-vignette {
+  background: linear-gradient(180deg, rgba(7, 13, 26, 0.85) 0%, rgba(7, 13, 26, 0.12) 40%, rgba(7, 13, 26, 0.92) 100%);
+}
+
+body[data-theme="ps5"] .coverflow-stage {
+  flex: 0 0 auto;
+  align-items: flex-start;
+  padding-top: 6px;
+}
+
+body[data-theme="ps5"] .coverflow-track {
+  padding: 10px 16px;
+  gap: 12px;
+}
+
+body[data-theme="ps5"] .game-tile {
+  flex: 0 0 92px;
+  border-radius: 18px;
+  transform: scale(0.92);
+  opacity: 0.78;
+}
+
+body[data-theme="ps5"] .game-tile.selected {
+  flex: 0 0 118px;
+  transform: scale(1);
+  opacity: 1;
+  border-color: #ffffff;
+  box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.85), 0 12px 30px rgba(0, 0, 0, 0.65);
+}
+
+body[data-theme="ps5"] .tile-art { aspect-ratio: 1 / 1; }
+body[data-theme="ps5"] .tile-label { display: none; }
+
+body[data-theme="ps5"] .details-dock {
+  margin-top: auto;
+  background: transparent;
+  backdrop-filter: none;
+  border: none;
+  padding: 16px 8px 10px;
+  align-items: flex-end;
+}
+
+body[data-theme="ps5"] .details-title {
+  font-size: 26px;
+  letter-spacing: -0.02em;
+  text-shadow: 0 4px 18px rgba(0, 0, 0, 0.8);
+}
+
+body[data-theme="ps5"] .btn-primary {
+  border-radius: 999px;
+  padding: 11px 28px;
+  color: #070d1a;
+}
+
+/* =========================================================================
+   THEME 4: STEAM DECK (BIG PICTURE)
+   ========================================================================= */
+body[data-theme="steamdeck"] {
+  --bg: #121721;
+  --surface: rgba(24, 31, 44, 0.92);
+  --surface-solid: #181f2c;
+  --accent: #1a9fff;
+  --accent-dark: #0f76c7;
+  --border-hi: #1a9fff;
+}
+
+body[data-theme="steamdeck"] .dash-backdrop {
+  filter: blur(22px) brightness(0.32) saturate(1.1);
+}
+
+body[data-theme="steamdeck"] .game-tile {
+  flex: 0 0 232px;
+  border-radius: 10px;
+  transform: scale(0.94);
+  opacity: 0.82;
+}
+
+body[data-theme="steamdeck"] .game-tile.selected {
+  transform: scale(1.03);
+  border-color: #1a9fff;
+  box-shadow: 0 0 0 2px #1a9fff, 0 18px 40px rgba(26, 159, 255, 0.25);
+}
+
+body[data-theme="steamdeck"] .tile-art { aspect-ratio: 16 / 10; }
+body[data-theme="steamdeck"] .btn-primary { color: #ffffff; }
+
+/* =========================================================================
+   THEME 5: XBOX SERIES X|S (HERO TILE + LEFT GUIDE DRAWER)
+   ========================================================================= */
+body[data-theme="xboxseries"] {
+  --bg: #0c0c0e;
+  --surface: rgba(22, 22, 26, 0.88);
+  --surface-solid: #16161a;
+  --accent: #22c55e;
+  --accent-dark: #107c10;
+  --border-hi: #22c55e;
+}
+
+body[data-theme="xboxseries"] .dash-backdrop {
+  inset: 0;
+  filter: blur(4px) brightness(0.58) saturate(1.15);
+}
+
+body[data-theme="xboxseries"] .dash-vignette {
+  background: linear-gradient(180deg, rgba(12, 12, 14, 0.72) 0%, rgba(12, 12, 14, 0.15) 45%, rgba(12, 12, 14, 0.96) 100%);
+}
+
+body[data-theme="xboxseries"] .coverflow-stage {
+  align-items: flex-end;
+  padding-bottom: 6px;
+}
+
+body[data-theme="xboxseries"] .coverflow-track {
+  align-items: flex-end;
+  padding: 12px 16px;
+  gap: 12px;
+}
+
+body[data-theme="xboxseries"] .game-tile {
+  flex: 0 0 144px;
+  border-radius: 8px;
+  transform: none;
+  opacity: 0.86;
+}
+
+body[data-theme="xboxseries"] .game-tile.selected {
+  flex: 0 0 218px;
+  transform: none;
+  opacity: 1;
+  border-color: #ffffff;
+  box-shadow: 0 0 0 2px #ffffff, 0 16px 36px rgba(0, 0, 0, 0.75);
+}
+
+body[data-theme="xboxseries"] .tile-art { aspect-ratio: 1 / 1; }
+
+body[data-theme="xboxseries"] .guide-overlay {
+  justify-content: flex-start;
+  padding: 0;
+}
+
+body[data-theme="xboxseries"] .guide-modal {
+  max-width: 380px;
+  height: 100dvh;
+  max-height: 100dvh;
+  border-radius: 0 16px 16px 0;
+  border-left: none;
+}

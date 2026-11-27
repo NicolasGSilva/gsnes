@@ -1,0 +1,19 @@
+{
+  "name": "GSNES — Console SNES Portátil",
+  "short_name": "GSNES",
+  "description": "Console portátil SNES com perfis de usuário, biblioteca estilo Xbox 360 Aurora, capas automáticas e núcleo Snes9x em WebAssembly.",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#090d16",
+  "theme_color": "#107c10",
+  "categories": ["games", "entertainment"],
+  "icons": [
+    {
+      "src": "./icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

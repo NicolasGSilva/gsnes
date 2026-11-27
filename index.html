@@ -1,0 +1,240 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#107c10" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="GSNES" />
+  <meta name="description" content="GSNES — Console portátil SNES com perfis, biblioteca Aurora 360, capas automáticas e Snes9x WebAssembly." />
+  <link rel="manifest" href="./manifest.webmanifest" />
+  <link rel="icon" type="image/svg+xml" href="./icon.svg" />
+  <link rel="stylesheet" href="./css/gsnes.css" />
+  <title>GSNES — Console SNES Portátil</title>
+</head>
+<body data-theme="aurora360">
+
+  <div id="toast" class="toast"></div>
+
+  <!-- =================================================================== -->
+  <!-- SCREEN 1: USER PROFILES                                             -->
+  <!-- =================================================================== -->
+  <section id="screenProfiles" class="screen">
+    <div class="boot-logo">
+      <div class="boot-ring">G</div>
+      <div class="boot-title">
+        <h1>GSNES</h1>
+        <p>CONSOLE PORTÁTIL SNES &bull; SELECIONE SEU PERFIL</p>
+      </div>
+    </div>
+
+    <div id="profileGrid" class="profile-grid"></div>
+  </section>
+
+  <!-- Create Profile Modal -->
+  <div id="modalProfile" class="modal-backdrop hidden">
+    <div class="modal-card">
+      <h2>Novo Perfil de Jogador</h2>
+      <input id="inpProfileName" class="field-input" type="text" maxlength="18" placeholder="Nome (ex: Nicolas, Amor...)" />
+      <div id="avatarPicker" class="avatar-picker"></div>
+      <div class="modal-actions">
+        <button id="btnCancelProfile" class="btn" type="button">Cancelar</button>
+        <button id="btnSaveProfile" class="btn btn-primary" type="button">Criar Perfil</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- =================================================================== -->
+  <!-- SCREEN 2: AURORA 360 DASHBOARD                                      -->
+  <!-- =================================================================== -->
+  <section id="screenDash" class="screen hidden">
+    <div id="dashBackdrop" class="dash-backdrop"></div>
+    <div class="dash-vignette"></div>
+
+    <div class="dash-inner">
+      <header class="dash-header">
+        <div id="btnSwitchUser" class="user-pill" title="Trocar perfil">
+          <div id="dashUserAv" class="av">🎮</div>
+          <span id="dashUserName">Jogador 1</span>
+        </div>
+
+        <nav class="filter-tabs" aria-label="Filtro de jogos">
+          <button class="ftab active" data-filter="all" type="button">Todos</button>
+          <button class="ftab" data-filter="recent" type="button">Recentes</button>
+          <button class="ftab" data-filter="fav" type="button">Favoritos</button>
+        </nav>
+
+        <div class="dash-right">
+          <span id="dashClock" class="clock">00:00</span>
+          <button id="btnOpenTheme" class="btn" type="button">Tema: Aurora 360</button>
+          <button id="btnAddRom" class="btn btn-primary" type="button">+ ROMs</button>
+          <input id="romFileInput" type="file" accept=".sfc,.smc,.zip,.fig,.swc" multiple hidden />
+        </div>
+      </header>
+
+      <main class="coverflow-stage">
+        <div id="emptyLibrary" class="empty-library hidden">
+          <h2>Sua Biblioteca GSNES está vazia</h2>
+          <p>
+            Adicione suas ROMs de Super Nintendo (<strong>.sfc</strong>, <strong>.smc</strong> ou <strong>.zip</strong>).
+            O GSNES reconhece cada jogo pelo cabeçalho interno, baixa a capa e os detalhes automaticamente e salva tudo offline!
+          </p>
+          <button id="btnEmptyAdd" class="btn btn-primary" type="button">Selecionar Jogos (.sfc / .smc / .zip)</button>
+        </div>
+
+        <div id="coverflowTrack" class="coverflow-track"></div>
+      </main>
+
+      <footer id="detailsDock" class="details-dock hidden">
+        <div class="details-info">
+          <h2 id="detTitle" class="details-title">Super Mario World</h2>
+          <div id="detChips" class="details-chips"></div>
+          <p id="detSummary" class="details-summary"></p>
+        </div>
+        <div class="details-actions">
+          <button id="btnPlayGame" class="btn btn-primary" type="button">&#9654; Jogar</button>
+          <button id="btnFavGame" class="btn" type="button">&#9733; Favorito</button>
+          <button id="btnDelGame" class="btn btn-danger" type="button">Remover</button>
+        </div>
+      </footer>
+    </div>
+  </section>
+
+  <!-- =================================================================== -->
+  <!-- SCREEN 3: SNES PLAYER + PRO MULTI-TOUCH                             -->
+  <!-- =================================================================== -->
+  <section id="screenPlay" class="screen hidden">
+    <div class="play-viewport">
+      <div class="play-top-hud">
+        <div class="hud-group">
+          <button id="btnGuide" class="guide-btn" type="button" title="Menu Guia (Esc)">G</button>
+          <button id="btnToggleTouch" class="hud-pill" type="button">Touch</button>
+        </div>
+        <div class="hud-group">
+          <button id="btnRewind" class="hud-pill" type="button">&#9664;&#9664; Rewind</button>
+          <button id="btnFastFwd" class="hud-pill" type="button">1x</button>
+        </div>
+      </div>
+
+      <div class="canvas-box">
+        <canvas id="emuCanvas" width="256" height="224"></canvas>
+        <div id="crtOverlay" class="crt-overlay"></div>
+      </div>
+
+      <!-- Touch Layout Editor Toolbar -->
+      <div id="editorBar" class="editor-bar hidden">
+        <label>Tamanho <input id="rngScale" type="range" min="0.75" max="1.3" step="0.05" value="1" /></label>
+        <label>Opacidade <input id="rngOpacity" type="range" min="0.3" max="1" step="0.05" value="0.82" /></label>
+        <button id="btnResetLayout" class="btn" type="button">Resetar</button>
+        <button id="btnDoneLayout" class="btn btn-primary" type="button">Concluir</button>
+      </div>
+
+      <!-- Multi-touch SNES Controller -->
+      <div id="touchOverlay" class="touch-overlay">
+        <div class="t-shoulders">
+          <div class="sh-btn touch-draggable" data-cluster="l" data-snes-bits="10">L</div>
+          <div class="t-mid touch-draggable" data-cluster="mid">
+            <div class="t-pill" data-snes-bits="2">SELECT</div>
+            <div class="t-pill" data-snes-bits="3">START</div>
+          </div>
+          <div class="sh-btn touch-draggable" data-cluster="r" data-snes-bits="11">R</div>
+        </div>
+
+        <div class="t-main-row">
+          <div id="touchDpad" class="dpad-box touch-draggable" data-cluster="dpad">
+            <div class="dpad-bar v"></div>
+            <div class="dpad-bar h"></div>
+            <div id="dIndU" class="dpad-ind u">&#9650;</div>
+            <div id="dIndD" class="dpad-ind d">&#9660;</div>
+            <div id="dIndL" class="dpad-ind l">&#9664;</div>
+            <div id="dIndR" class="dpad-ind r">&#9654;</div>
+          </div>
+
+          <div class="abxy-cluster touch-draggable" data-cluster="abxy">
+            <div id="btnComboYB" class="combo-btn" data-snes-bits="1,0">Y+B</div>
+            <div class="snes-btn snes-x" data-snes-bits="9">X</div>
+            <div class="snes-btn snes-y" data-snes-bits="1">Y<small>CORRER</small></div>
+            <div class="snes-btn snes-a" data-snes-bits="8">A</div>
+            <div class="snes-btn snes-b" data-snes-bits="0">B<small>PULO</small></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- =================================================================== -->
+  <!-- XBOX 360 GUIDE MENU OVERLAY                                         -->
+  <!-- =================================================================== -->
+  <div id="guideOverlay" class="guide-overlay hidden">
+    <div class="guide-modal">
+      <div class="guide-head">
+        <h2><span style="color:var(--accent);">&#9673;</span> Menu GSNES &mdash; <span id="guideGameTitle">Jogo</span></h2>
+        <button id="btnGuideClose" class="btn btn-primary" type="button">Continuar</button>
+      </div>
+
+      <div class="guide-section-title">Save States (com Miniatura)</div>
+      <div id="statesGrid" class="states-grid"></div>
+
+      <div class="guide-section-title">Vídeo &amp; Controles</div>
+      <div class="opt-row">
+        <span>Filtro de Tela</span>
+        <div class="seg-group" id="segFilter">
+          <button class="seg-btn" data-val="sharp" type="button">Pixel</button>
+          <button class="seg-btn" data-val="crt" type="button">CRT</button>
+          <button class="seg-btn" data-val="smooth" type="button">Suave</button>
+        </div>
+      </div>
+
+      <div class="opt-row">
+        <span>Proporção</span>
+        <div class="seg-group" id="segAspect">
+          <button class="seg-btn" data-val="4:3" type="button">4:3</button>
+          <button class="seg-btn" data-val="wide" type="button">16:9</button>
+          <button class="seg-btn" data-val="full" type="button">Cheia</button>
+        </div>
+      </div>
+
+      <div class="opt-row">
+        <span>Auto-Run (segurar Y ao andar)</span>
+        <button id="btnAutoRun" class="seg-btn" type="button">OFF</button>
+      </div>
+
+      <div class="opt-row">
+        <span>Botão Combo Y+B na tela</span>
+        <button id="btnComboToggle" class="seg-btn active" type="button">ON</button>
+      </div>
+
+      <div class="opt-row">
+        <span>Interface / Tema</span>
+        <button id="btnGuideTheme" class="seg-btn active" type="button">Aurora 360</button>
+      </div>
+
+      <div class="opt-row">
+        <span>Som do Jogo</span>
+        <button id="btnMuteGame" class="seg-btn active" type="button">ON</button>
+      </div>
+
+      <div class="guide-footer">
+        <button id="btnEditLayout" class="btn" type="button">Editar Botões Touch</button>
+        <button id="btnResetGame" class="btn" type="button">Reiniciar Jogo</button>
+        <button id="btnExitGame" class="btn btn-danger" style="grid-column: 1 / -1;" type="button">Salvar Quick Resume &amp; Voltar à Biblioteca</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Theme Picker Modal -->
+  <div id="modalTheme" class="modal-backdrop hidden">
+    <div class="modal-card">
+      <h2>Escolher Interface do GSNES</h2>
+      <div id="themeGrid" class="theme-grid"></div>
+      <div class="modal-actions">
+        <button id="btnCloseTheme" class="btn btn-primary" type="button">Fechar</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="./core/gsnes_core.js"></script>
+  <script type="module" src="./js/app.js"></script>
+</body>
+</html>
