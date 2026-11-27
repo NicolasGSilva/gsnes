@@ -1,9 +1,11 @@
 // GSNES Main Application Controller (Phase 1: Profiles + Aurora 360 + Snes9x WASM + Guide Menu)
 
 import { db } from './db.js';
-import { parseRomFile } from './rom.js';
+import { parseRomFile, crc32Hex } from './rom.js';
 import { scrapeGameMetadata } from './scraper.js';
 import { sfx } from './sfx.js';
+import { applyPatchFile } from './patcher.js';
+import { folderManager } from './folder.js';
 import { GsnesEmulator } from './emu.js';
 import { InputController } from './controls.js';
 
@@ -202,6 +204,37 @@ async function selectProfile(profile) {
   state.selectedIdx = 0;
   showScreen('dash');
   renderDashboard();
+
+  // Show Folder button on Android APK and Desktop Chrome/Edge
+  if (folderManager.hasFolderSupport()) {
+    const bf = $('btnFolder');
+    bf.classList.remove('hidden');
+    bf.textContent = folderManager.folderName ? `Escanear (${folderManager.folderName})` : 'Pasta de Jogos';
+    if (folderManager.mode === 'android' && folderManager.folderName) {
+      scanLinkedFolder(true);
+    }
+  }
+  refreshMissingCovers();
+}
+
+async function refreshMissingCovers() {
+  const missing = state.games.filter((g) => !g.boxart);
+  if (missing.length === 0) return;
+  let updated = false;
+  for (const g of missing) {
+    try {
+      const fresh = await scrapeGameMetadata(g);
+      if (fresh.boxart || fresh.snap) {
+        const merged = { ...g, boxart: fresh.boxart || g.boxart, snap: fresh.snap || g.snap };
+        await db.saveGame(merged, null);
+        updated = true;
+      }
+    } catch (_) {}
+  }
+  if (updated) {
+    state.games = await db.getGames();
+    if (state.screen === 'dash') renderDashboard();
+  }
 }
 
 function getOrientKey() {
@@ -420,7 +453,7 @@ $('btnSwitchUser').addEventListener('click', () => {
 });
 
 // ROM Importer (supports multiple .sfc / .smc / .zip at once!)
-async function importRomFiles(files) {
+async function importRomFiles(files, copyToFolder = false) {
   if (!files || files.length === 0) return;
   let added = 0;
   for (let i = 0; i < files.length; i++) {
@@ -431,6 +464,9 @@ async function importRomFiles(files) {
       showToast(`Buscando capa e dados: ${parsed.internalTitle || f.name}...`, 6000);
       const meta = await scrapeGameMetadata(parsed);
       await db.saveGame(meta, parsed.bytes);
+      if (copyToFolder && folderManager.hasFolderSupport() && (folderManager.pcDirHandle || folderManager.folderName)) {
+        try { await folderManager.storeInFolder(f, false); } catch (_) {}
+      }
       added++;
     } catch (err) {
       showToast(`Erro em ${f.name}: ${err.message}`, 4000);
@@ -449,7 +485,7 @@ async function importRomFiles(files) {
 $('btnAddRom').addEventListener('click', () => $('romFileInput').click());
 $('btnEmptyAdd').addEventListener('click', () => $('romFileInput').click());
 $('romFileInput').addEventListener('change', (e) => {
-  importRomFiles(e.target.files);
+  importRomFiles(e.target.files, true);
   e.target.value = '';
 });
 
@@ -663,6 +699,121 @@ $('btnDoneLayout').addEventListener('click', () => {
 document.addEventListener('visibilitychange', () => {
   if (document.hidden && state.screen === 'play' && emu.running) {
     emu.quickSaveAndPersist();
+  }
+});
+
+// =========================================================================
+// PHASE 3: GAMES FOLDER SCANNER + IPS/BPS PATCHER + SRAM EXPORT/IMPORT
+// =========================================================================
+async function scanLinkedFolder(silent = false) {
+  try {
+    if (!silent) showToast('Escaneando pasta de jogos...', 4000);
+    const files = await folderManager.scanFolder();
+    const existingNames = new Set(state.games.map((g) => g.filename));
+    const freshFiles = files.filter((f) => !existingNames.has(f.name));
+    if (freshFiles.length > 0) {
+      await importRomFiles(freshFiles);
+    } else if (!silent) {
+      showToast('Pasta sincronizada — nenhum jogo novo encontrado.');
+    }
+  } catch (err) {
+    if (!silent) showToast('Erro ao escanear pasta: ' + err.message, 4000);
+  }
+}
+
+$('btnFolder').addEventListener('click', async () => {
+  try {
+    if (folderManager.mode === 'desktop' && !folderManager.pcDirHandle) {
+      const res = await folderManager.pickFolder();
+      $('btnFolder').textContent = `Escanear (${res.name})`;
+      await scanLinkedFolder(false);
+      return;
+    }
+    if (folderManager.mode === 'android' && !folderManager.folderName) {
+      const res = await folderManager.pickFolder();
+      if (res?.name) $('btnFolder').textContent = `Escanear (${res.name})`;
+      await scanLinkedFolder(false);
+      return;
+    }
+    await scanLinkedFolder(false);
+  } catch (err) {
+    if (err.name !== 'AbortError') showToast(err.message || String(err), 3500);
+  }
+});
+
+// IPS / BPS Patcher
+$('btnPatchGame').addEventListener('click', () => {
+  const g = getFilteredGames()[state.selectedIdx];
+  if (!g) return;
+  $('patchFileInput').click();
+});
+
+$('patchFileInput').addEventListener('change', async (e) => {
+  const patchFile = e.target.files[0];
+  e.target.value = '';
+  const g = getFilteredGames()[state.selectedIdx];
+  if (!patchFile || !g) return;
+  try {
+    showToast(`Aplicando patch ${patchFile.name}...`, 5000);
+    const romBytes = await db.getRom(g.id);
+    if (!romBytes) throw new Error('ROM base não encontrada.');
+    const patchedBytes = await applyPatchFile(romBytes, patchFile);
+    const newId = crc32Hex(patchedBytes);
+    const patchLabel = patchFile.name.replace(/\.(ips|bps)$/i, '');
+    const newGame = {
+      ...g,
+      id: newId,
+      crc: newId,
+      title: `${g.title} [${patchLabel}]`,
+      filename: `${patchLabel}.sfc`,
+      sizeKB: Math.round(patchedBytes.length / 1024),
+      addedAt: Date.now()
+    };
+    await db.saveGame(newGame, patchedBytes);
+    if (folderManager.hasFolderSupport() && (folderManager.pcDirHandle || folderManager.folderName)) {
+      try {
+        await folderManager.storeInFolder(new File([patchedBytes], newGame.filename), false);
+      } catch (_) {}
+    }
+    state.games = await db.getGames();
+    sfx.play('select');
+    renderDashboard();
+    showToast(`Patch aplicado! "${newGame.title}" adicionado à biblioteca.`, 3200);
+  } catch (err) {
+    showToast('Erro ao aplicar patch: ' + err.message, 4500);
+  }
+});
+
+// SRAM (.srm) Export & Import
+$('btnExportSram').addEventListener('click', async () => {
+  if (!state.activeProfile || !state.playingGame) return;
+  await emu.saveSram();
+  const sram = await db.getSram(state.activeProfile.id, state.playingGame.id);
+  if (!sram || sram.length === 0) {
+    showToast('Este jogo ainda não possui save (.srm).');
+    return;
+  }
+  const blob = new Blob([sram], { type: 'application/octet-stream' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `${state.playingGame.title.replace(/[^a-z0-9_-]/gi, '_')}.srm`;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+  showToast('Save (.srm) exportado!');
+});
+
+$('btnImportSram').addEventListener('click', () => $('sramFileInput').click());
+$('sramFileInput').addEventListener('change', async (e) => {
+  const f = e.target.files[0];
+  e.target.value = '';
+  if (!f || !state.activeProfile || !state.playingGame) return;
+  const bytes = new Uint8Array(await f.arrayBuffer());
+  await db.saveSram(state.activeProfile.id, state.playingGame.id, bytes);
+  const romBytes = await db.getRom(state.playingGame.id);
+  if (romBytes) {
+    await emu.loadGame(state.activeProfile.id, state.playingGame.id, romBytes, false);
+    toggleGuideMenu(false);
+    showToast('Save (.srm) importado e carregado!');
   }
 });
 

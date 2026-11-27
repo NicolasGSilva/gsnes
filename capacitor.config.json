@@ -1,0 +1,8 @@
+{
+  "appId": "com.gsnes.mobile",
+  "appName": "GSNES",
+  "webDir": "www",
+  "server": {
+    "androidScheme": "https"
+  }
+}

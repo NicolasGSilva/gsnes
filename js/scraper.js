@@ -1,6 +1,6 @@
 // GSNES Metadata Catalog & Libretro Thumbnails Auto-Scraper (with offline caching)
 
-const LIBRETRO_BASE = 'https://thumbnails.libretro.com/Nintendo%20-%20Super%20Nintendo%20Entertainment%20System';
+const LIBRETRO_BASE = 'https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Super_Nintendo_Entertainment_System/master';
 
 // Curated SNES classics catalog (matched by internal header or filename)
 const CATALOG = [

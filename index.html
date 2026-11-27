@@ -67,9 +67,11 @@
 
         <div class="dash-right">
           <span id="dashClock" class="clock">00:00</span>
+          <button id="btnFolder" class="btn hidden" type="button">Pasta de Jogos</button>
           <button id="btnOpenTheme" class="btn" type="button">Tema: Aurora 360</button>
           <button id="btnAddRom" class="btn btn-primary" type="button">+ ROMs</button>
           <input id="romFileInput" type="file" accept=".sfc,.smc,.zip,.fig,.swc" multiple hidden />
+          <input id="patchFileInput" type="file" accept=".ips,.bps" hidden />
         </div>
       </header>
 
@@ -95,6 +97,7 @@
         <div class="details-actions">
           <button id="btnPlayGame" class="btn btn-primary" type="button">&#9654; Jogar</button>
           <button id="btnFavGame" class="btn" type="button">&#9733; Favorito</button>
+          <button id="btnPatchGame" class="btn" type="button">Patch .ips/.bps</button>
           <button id="btnDelGame" class="btn btn-danger" type="button">Remover</button>
         </div>
       </footer>
@@ -218,6 +221,9 @@
       <div class="guide-footer">
         <button id="btnEditLayout" class="btn" type="button">Editar Botões Touch</button>
         <button id="btnResetGame" class="btn" type="button">Reiniciar Jogo</button>
+        <button id="btnExportSram" class="btn" type="button">Exportar Save (.srm)</button>
+        <button id="btnImportSram" class="btn" type="button">Importar Save (.srm)</button>
+        <input id="sramFileInput" type="file" accept=".srm,.sav" hidden />
         <button id="btnExitGame" class="btn btn-danger" style="grid-column: 1 / -1;" type="button">Salvar Quick Resume &amp; Voltar à Biblioteca</button>
       </div>
     </div>
