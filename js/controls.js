@@ -1,6 +1,9 @@
-// GSNES Pro Input Manager: Multi-touch SNES + Layout Editor + Auto-Run/Combo + Keyboard + Bluetooth Gamepad
+// GSNES Pro Input Manager:
+// - Theme-matched Multi-touch SNES + Layout Editor
+// - Selectable Button Glyph Styles (Nintendo / Xbox / PlayStation)
+// - Full Keyboard & Gamepad Remapping
+// - 2-Player Local Multiplayer (Bluetooth Controllers P1 & P2)
 
-// Libretro SNES Joypad bit positions
 export const BTN = {
   B: 0,
   Y: 1,
@@ -16,21 +19,101 @@ export const BTN = {
   R: 11
 };
 
+export const BTN_META = [
+  { bit: BTN.UP, name: 'Cima' },
+  { bit: BTN.DOWN, name: 'Baixo' },
+  { bit: BTN.LEFT, name: 'Esquerda' },
+  { bit: BTN.RIGHT, name: 'Direita' },
+  { bit: BTN.B, name: 'B (Pulo)' },
+  { bit: BTN.A, name: 'A (Giro/Ação)' },
+  { bit: BTN.Y, name: 'Y (Correr)' },
+  { bit: BTN.X, name: 'X (Extra)' },
+  { bit: BTN.L, name: 'L (Ombro Esq)' },
+  { bit: BTN.R, name: 'R (Ombro Dir)' },
+  { bit: BTN.START, name: 'Start' },
+  { bit: BTN.SELECT, name: 'Select' }
+];
+
+export const DEFAULT_KB_MAP = {
+  [BTN.UP]: 'ArrowUp',
+  [BTN.DOWN]: 'ArrowDown',
+  [BTN.LEFT]: 'ArrowLeft',
+  [BTN.RIGHT]: 'ArrowRight',
+  [BTN.B]: 'KeyZ',
+  [BTN.A]: 'KeyX',
+  [BTN.Y]: 'ShiftLeft',
+  [BTN.X]: 'KeyA',
+  [BTN.L]: 'KeyQ',
+  [BTN.R]: 'KeyE',
+  [BTN.START]: 'Enter',
+  [BTN.SELECT]: 'ShiftRight'
+};
+
+export const DEFAULT_GP_MAP = {
+  [BTN.B]: 0,
+  [BTN.A]: 1,
+  [BTN.Y]: 2,
+  [BTN.X]: 3,
+  [BTN.L]: 4,
+  [BTN.R]: 5,
+  [BTN.SELECT]: 8,
+  [BTN.START]: 9,
+  [BTN.UP]: 12,
+  [BTN.DOWN]: 13,
+  [BTN.LEFT]: 14,
+  [BTN.RIGHT]: 15
+};
+
+export const BUTTON_STYLES = {
+  nintendo: {
+    label: 'Nintendo',
+    x: { txt: 'X', sub: '' },
+    y: { txt: 'Y', sub: 'CORRER' },
+    a: { txt: 'A', sub: '' },
+    b: { txt: 'B', sub: 'PULO' },
+    l: 'L', r: 'R', combo: 'Y+B'
+  },
+  xbox: {
+    label: 'Xbox',
+    x: { txt: 'Y', sub: '' },
+    y: { txt: 'X', sub: 'CORRER' },
+    a: { txt: 'B', sub: '' },
+    b: { txt: 'A', sub: 'PULO' },
+    l: 'LB', r: 'RB', combo: 'X+A'
+  },
+  playstation: {
+    label: 'PlayStation',
+    x: { txt: '△', sub: '' },
+    y: { txt: '□', sub: 'CORRER' },
+    a: { txt: '○', sub: '' },
+    b: { txt: '✕', sub: 'PULO' },
+    l: 'L1', r: 'R1', combo: '□+✕'
+  }
+};
+
 export class InputController {
-  constructor({ onMaskChange, onNav, onGuide, onRewind, onFastForward }) {
+  constructor({ onMaskChange, onNav, onGuide, onRewind, onFastForward, onPadCountChange }) {
     this.onMaskChange = onMaskChange;
     this.onNav = onNav;
     this.onGuide = onGuide;
     this.onRewind = onRewind;
     this.onFastForward = onFastForward;
+    this.onPadCountChange = onPadCountChange;
 
     this.kbMask = 0;
     this.touchMask = 0;
-    this.gpMask = 0;
+    this.gpMasks = [0, 0];
+
+    this.kbMap = { ...DEFAULT_KB_MAP };
+    this.gpMap = { ...DEFAULT_GP_MAP };
     this.autoRun = false;
     this.inGame = false;
     this.editMode = false;
     this.hasPhysicalGamepad = false;
+    this.connectedPads = 0;
+
+    // Remapping capture callback
+    this.remapListener = null; // { type: 'kb'|'gp', resolve }
 
     this.prevGpButtons = {};
     this.lastNavTime = 0;
@@ -40,36 +123,73 @@ export class InputController {
     this.startGamepadPoll();
   }
 
-  emitMask() {
-    let m = this.kbMask | this.touchMask | this.gpMask;
-    // Optional Auto-Run: automatically holds Y when pressing Left or Right
-    if (this.autoRun && (m & ((1 << BTN.LEFT) | (1 << BTN.RIGHT)))) {
-      m |= (1 << BTN.Y);
+  setMappings(kbMap, gpMap) {
+    this.kbMap = { ...DEFAULT_KB_MAP, ...(kbMap || {}) };
+    this.gpMap = { ...DEFAULT_GP_MAP, ...(gpMap || {}) };
+  }
+
+  applyButtonStyle(styleId = 'nintendo') {
+    const st = BUTTON_STYLES[styleId] || BUTTON_STYLES.nintendo;
+    document.body.dataset.btnStyle = styleId;
+    const setEl = (sel, obj) => {
+      const el = document.querySelector(sel);
+      if (!el) return;
+      el.innerHTML = obj.sub ? `${obj.txt}<small>${obj.sub}</small>` : obj.txt;
+    };
+    setEl('.snes-x', st.x);
+    setEl('.snes-y', st.y);
+    setEl('.snes-a', st.a);
+    setEl('.snes-b', st.b);
+    const lEl = document.querySelector('[data-cluster="l"]');
+    const rEl = document.querySelector('[data-cluster="r"]');
+    const cEl = document.getElementById('btnComboYB');
+    if (lEl) lEl.textContent = st.l;
+    if (rEl) rEl.textContent = st.r;
+    if (cEl) cEl.textContent = st.combo;
+  }
+
+  captureNextInput(type) {
+    return new Promise((resolve) => {
+      this.remapListener = { type, resolve };
+    });
+  }
+
+  cancelCapture() {
+    if (this.remapListener) {
+      this.remapListener.resolve(null);
+      this.remapListener = null;
     }
-    if (this.onMaskChange) this.onMaskChange(m);
+  }
+
+  emitMask(port = 0) {
+    if (port === 0) {
+      let m = this.kbMask | this.touchMask | this.gpMasks[0];
+      if (this.autoRun && (m & ((1 << BTN.LEFT) | (1 << BTN.RIGHT)))) {
+        m |= (1 << BTN.Y);
+      }
+      this.onMaskChange?.(0, m);
+    } else {
+      this.onMaskChange?.(1, this.gpMasks[1]);
+    }
   }
 
   setBit(target, bit, pressed) {
     if (pressed) this[target] |= (1 << bit);
     else this[target] &= ~(1 << bit);
-    this.emitMask();
+    this.emitMask(0);
   }
 
   bindKeyboard() {
-    const map = {
-      ArrowUp: BTN.UP, KeyW: BTN.UP,
-      ArrowDown: BTN.DOWN, KeyS: BTN.DOWN,
-      ArrowLeft: BTN.LEFT, KeyA: BTN.LEFT,
-      ArrowRight: BTN.RIGHT, KeyD: BTN.RIGHT,
-      KeyZ: BTN.B, Space: BTN.B,
-      KeyX: BTN.A,
-      ShiftLeft: BTN.Y, KeyJ: BTN.Y,
-      KeyK: BTN.X, KeyC: BTN.L, KeyV: BTN.R,
-      Enter: BTN.START, ShiftRight: BTN.SELECT
-    };
-
     window.addEventListener('keydown', (e) => {
-      if (e.target && ['INPUT', 'TEXTAREA'].includes(e.target.tagName)) return;
+      if (this.remapListener && this.remapListener.type === 'kb') {
+        e.preventDefault();
+        const r = this.remapListener.resolve;
+        this.remapListener = null;
+        r(e.code === 'Escape' ? null : e.code);
+        return;
+      }
+
+      if (e.target && ['INPUT', 'TEXTAREA', 'SELECT'].includes(e.target.tagName)) return;
       if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(e.code)) {
         e.preventDefault();
       }
@@ -88,15 +208,22 @@ export class InputController {
       if (e.code === 'KeyR') { this.onRewind?.(true); return; }
       if (e.code === 'Tab') { e.preventDefault(); this.onFastForward?.(true); return; }
 
-      const bit = map[e.code];
-      if (bit !== undefined) this.setBit('kbMask', bit, true);
+      // Check custom keyboard bindings (+ Space alias for B)
+      for (const [bitStr, code] of Object.entries(this.kbMap)) {
+        if (code === e.code || (e.code === 'Space' && Number(bitStr) === BTN.B)) {
+          this.setBit('kbMask', Number(bitStr), true);
+        }
+      }
     });
 
     window.addEventListener('keyup', (e) => {
       if (e.code === 'KeyR') { this.onRewind?.(false); return; }
       if (e.code === 'Tab') { this.onFastForward?.(false); return; }
-      const bit = map[e.code];
-      if (bit !== undefined) this.setBit('kbMask', bit, false);
+      for (const [bitStr, code] of Object.entries(this.kbMap)) {
+        if (code === e.code || (e.code === 'Space' && Number(bitStr) === BTN.B)) {
+          this.setBit('kbMask', Number(bitStr), false);
+        }
+      }
     });
   }
 
@@ -105,7 +232,6 @@ export class InputController {
   }
 
   bindTouch() {
-    // Individual SNES buttons + Combo (Y+B) button
     document.querySelectorAll('[data-snes-bits]').forEach((el) => {
       const bits = el.dataset.snesBits.split(',').map((n) => parseInt(n, 10));
       const pointers = new Set();
@@ -132,7 +258,6 @@ export class InputController {
       el.addEventListener('pointercancel', release);
     });
 
-    // 8-way sliding D-pad
     const dpad = document.getElementById('touchDpad');
     if (!dpad) return;
     const ind = {
@@ -188,7 +313,6 @@ export class InputController {
     dpad.addEventListener('pointercancel', end);
   }
 
-  // Visual Touch Layout Editor (drag clusters, scale & opacity saved per orientation)
   initLayoutEditor(onSave) {
     document.querySelectorAll('.touch-draggable').forEach((el) => {
       let pid = null, startX = 0, startY = 0, baseX = 0, baseY = 0;
@@ -198,8 +322,7 @@ export class InputController {
         e.stopPropagation();
         pid = e.pointerId;
         el.setPointerCapture(e.pointerId);
-        startX = e.clientX;
-        startY = e.clientY;
+        startX = e.clientX; startY = e.clientY;
         baseX = parseFloat(el.dataset.ox || '0');
         baseY = parseFloat(el.dataset.oy || '0');
       });
@@ -225,7 +348,7 @@ export class InputController {
 
   applyTouchLayout(layout) {
     const scale = layout?.scale ?? 1;
-    const opacity = layout?.opacity ?? 0.82;
+    const opacity = layout?.opacity ?? 0.85;
     const deck = document.getElementById('touchOverlay');
     if (deck) deck.style.setProperty('--touch-opacity', String(opacity));
 
@@ -253,59 +376,74 @@ export class InputController {
   startGamepadPoll() {
     const poll = () => {
       requestAnimationFrame(poll);
-      const pads = navigator.getGamepads ? navigator.getGamepads() : [];
-      const gp = pads[0];
-      if (!gp) return;
-
-      const pressed = (i) => !!(gp.buttons[i] && gp.buttons[i].pressed);
-      const axX = gp.axes[0] || 0;
-      const axY = gp.axes[1] || 0;
-
-      const anyBtn = gp.buttons.some((b) => b.pressed) || Math.abs(axX) > 0.4 || Math.abs(axY) > 0.4;
-      if (anyBtn && !this.hasPhysicalGamepad) {
-        this.hasPhysicalGamepad = true;
-        document.body.classList.add('gamepad-active');
+      const rawPads = navigator.getGamepads ? Array.from(navigator.getGamepads()).filter(Boolean) : [];
+      if (rawPads.length !== this.connectedPads) {
+        this.connectedPads = rawPads.length;
+        this.onPadCountChange?.(rawPads.length);
       }
+      if (rawPads.length === 0) return;
 
-      // Guide button (Home / 16 or L2+R2)
-      const guideNow = pressed(16) || (pressed(6) && pressed(7));
-      if (guideNow && !this.prevGpButtons.guide) {
-        if (this.inGame) this.onGuide?.();
-      }
-      this.prevGpButtons.guide = guideNow;
-
-      if (!this.inGame) {
-        const now = performance.now();
-        if (now - this.lastNavTime > 170) {
-          if (axX < -0.5 || pressed(14)) { this.onNav?.('left'); this.lastNavTime = now; }
-          else if (axX > 0.5 || pressed(15)) { this.onNav?.('right'); this.lastNavTime = now; }
-          else if (axY < -0.5 || pressed(12)) { this.onNav?.('up'); this.lastNavTime = now; }
-          else if (axY > 0.5 || pressed(13)) { this.onNav?.('down'); this.lastNavTime = now; }
+      // Capture gamepad button for remapper
+      if (this.remapListener && this.remapListener.type === 'gp') {
+        const gp0 = rawPads[0];
+        for (let bi = 0; bi < gp0.buttons.length; bi++) {
+          if (gp0.buttons[bi]?.pressed) {
+            const r = this.remapListener.resolve;
+            this.remapListener = null;
+            r(bi);
+            return;
+          }
         }
-        if (pressed(0) && !this.prevGpButtons.a) this.onNav?.('ok');
-        if (pressed(1) && !this.prevGpButtons.b) this.onNav?.('back');
-        this.prevGpButtons.a = pressed(0);
-        this.prevGpButtons.b = pressed(1);
         return;
       }
 
-      let m = 0;
-      if (pressed(0)) m |= (1 << BTN.B);
-      if (pressed(1)) m |= (1 << BTN.A);
-      if (pressed(2)) m |= (1 << BTN.Y);
-      if (pressed(3)) m |= (1 << BTN.X);
-      if (pressed(4)) m |= (1 << BTN.L);
-      if (pressed(5)) m |= (1 << BTN.R);
-      if (pressed(8)) m |= (1 << BTN.SELECT);
-      if (pressed(9)) m |= (1 << BTN.START);
-      if (pressed(12) || axY < -0.4) m |= (1 << BTN.UP);
-      if (pressed(13) || axY > 0.4) m |= (1 << BTN.DOWN);
-      if (pressed(14) || axX < -0.4) m |= (1 << BTN.LEFT);
-      if (pressed(15) || axX > 0.4) m |= (1 << BTN.RIGHT);
+      // Process Player 1 (port 0) and Player 2 (port 1)
+      for (let port = 0; port < Math.min(2, rawPads.length); port++) {
+        const gp = rawPads[port];
+        const pressed = (i) => !!(gp.buttons[i] && gp.buttons[i].pressed);
+        const axX = gp.axes[0] || 0;
+        const axY = gp.axes[1] || 0;
 
-      if (m !== this.gpMask) {
-        this.gpMask = m;
-        this.emitMask();
+        if (port === 0) {
+          const anyBtn = gp.buttons.some((b) => b.pressed) || Math.abs(axX) > 0.4 || Math.abs(axY) > 0.4;
+          if (anyBtn && !this.hasPhysicalGamepad) {
+            this.hasPhysicalGamepad = true;
+            document.body.classList.add('gamepad-active');
+          }
+
+          const guideNow = pressed(16) || (pressed(6) && pressed(7));
+          if (guideNow && !this.prevGpButtons.guide && this.inGame) this.onGuide?.();
+          this.prevGpButtons.guide = guideNow;
+
+          if (!this.inGame) {
+            const now = performance.now();
+            if (now - this.lastNavTime > 170) {
+              if (axX < -0.5 || pressed(14)) { this.onNav?.('left'); this.lastNavTime = now; }
+              else if (axX > 0.5 || pressed(15)) { this.onNav?.('right'); this.lastNavTime = now; }
+              else if (axY < -0.5 || pressed(12)) { this.onNav?.('up'); this.lastNavTime = now; }
+              else if (axY > 0.5 || pressed(13)) { this.onNav?.('down'); this.lastNavTime = now; }
+            }
+            if (pressed(0) && !this.prevGpButtons.a) this.onNav?.('ok');
+            if (pressed(1) && !this.prevGpButtons.b) this.onNav?.('back');
+            this.prevGpButtons.a = pressed(0);
+            this.prevGpButtons.b = pressed(1);
+            continue;
+          }
+        }
+
+        let m = 0;
+        for (const [bitStr, gpIdx] of Object.entries(this.gpMap)) {
+          if (pressed(gpIdx)) m |= (1 << Number(bitStr));
+        }
+        if (axY < -0.4) m |= (1 << BTN.UP);
+        if (axY > 0.4) m |= (1 << BTN.DOWN);
+        if (axX < -0.4) m |= (1 << BTN.LEFT);
+        if (axX > 0.4) m |= (1 << BTN.RIGHT);
+
+        if (m !== this.gpMasks[port]) {
+          this.gpMasks[port] = m;
+          this.emitMask(port);
+        }
       }
     };
     requestAnimationFrame(poll);

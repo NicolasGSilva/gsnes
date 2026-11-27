@@ -1,6 +1,19 @@
-// GSNES Snes9x 2010 WebAssembly Runtime (Video, Web Audio, Save States, Rewind, Fast-Forward, Quick Resume)
+// GSNES Dual-Core SNES WebAssembly Runtime
+// Supports: 'snes9x2010' (Leve / Turbo) AND 'snes9x163' (Snes9x 1.63 Precisão / HD)
+// + 2-Player Multiplayer + Web Audio + Rewind + Fast-Forward + Save States w/ Thumbnails + Quick Resume
 
 import { db } from './db.js';
+
+function loadScriptOnce(src) {
+  return new Promise((resolve, reject) => {
+    if (document.querySelector(`script[src="${src}"]`)) { resolve(); return; }
+    const s = document.createElement('script');
+    s.src = src;
+    s.onload = () => resolve();
+    s.onerror = () => reject(new Error(`Falha ao carregar núcleo: ${src}`));
+    document.head.appendChild(s);
+  });
+}
 
 export class GsnesEmulator {
   constructor(canvas, onStats) {
@@ -13,15 +26,18 @@ export class GsnesEmulator {
     this.offCtx = this.offscreen.getContext('2d');
     this.imgData = null;
 
+    this.cores = {};      // cached WASM instances by coreId
+    this.coreId = 'snes9x2010';
     this.core = null;
     this.romPtr = 0;
+
     this.running = false;
     this.paused = false;
     this.muted = false;
-    this.fastForward = 1; // 1, 2, 3
+    this.fastForward = 1;
     this.rewinding = false;
-    this.filter = 'sharp'; // sharp | smooth | crt
-    this.aspect = '4:3';   // 4:3 | wide | full
+    this.filter = 'sharp';
+    this.aspect = '4:3';
 
     this.profileId = null;
     this.gameId = null;
@@ -29,10 +45,10 @@ export class GsnesEmulator {
     this.sramDirtyTimer = 0;
     this.onStats = onStats;
 
-    // Input bitmask
-    this.inputMask = 0;
+    // 2-Player Joypad masks
+    this.inputMasks = [0, 0];
 
-    // Rewind ring buffer (captures state every 12 frames, max 60 snapshots = ~12 seconds)
+    // Rewind ring buffer
     this.rewindBuf = [];
     this.rewindFrameCtr = 0;
     this.maxRewindSnapshots = 60;
@@ -53,15 +69,34 @@ export class GsnesEmulator {
     this.fps = 60.0988;
   }
 
-  async ensureCore() {
-    if (this.core) return this.core;
-    if (typeof window.createGsnesCore !== 'function') {
-      throw new Error('Núcleo Snes9x WASM (gsnes_core.js) não carregado.');
+  async ensureCore(coreId = 'snes9x2010') {
+    if (this.cores[coreId]) {
+      this.coreId = coreId;
+      this.core = this.cores[coreId];
+      return this.core;
     }
-    this.core = await window.createGsnesCore({
-      locateFile: (p) => `./core/${p}`
-    });
-    return this.core;
+
+    if (coreId === 'snes9x163') {
+      await loadScriptOnce('./core/gsnes_core_hd.js');
+      if (typeof window.createGsnesCoreHD !== 'function') {
+        throw new Error('Núcleo Snes9x 1.63 HD não disponível.');
+      }
+      const inst = await window.createGsnesCoreHD({ locateFile: (p) => `./core/${p}` });
+      this.cores[coreId] = inst;
+      this.coreId = coreId;
+      this.core = inst;
+      return inst;
+    }
+
+    await loadScriptOnce('./core/gsnes_core.js');
+    if (typeof window.createGsnesCore !== 'function') {
+      throw new Error('Núcleo Snes9x 2010 não disponível.');
+    }
+    const inst = await window.createGsnesCore({ locateFile: (p) => `./core/${p}` });
+    this.cores[coreId] = inst;
+    this.coreId = coreId;
+    this.core = inst;
+    return inst;
   }
 
   initAudio() {
@@ -74,9 +109,7 @@ export class GsnesEmulator {
         const outL = ev.outputBuffer.getChannelData(0);
         const outR = ev.outputBuffer.getChannelData(1);
         if (this.muted || this.paused || !this.running) {
-          outL.fill(0);
-          outR.fill(0);
-          return;
+          outL.fill(0); outR.fill(0); return;
         }
         const ratio = this.srcSampleRate / this.audioCtx.sampleRate;
         const mask = this.ringL.length - 1;
@@ -91,8 +124,7 @@ export class GsnesEmulator {
             this.resamplePos -= adv;
             this.ringRead = (this.ringRead + Math.min(adv, avail - 1)) & mask;
           } else {
-            outL[i] = 0;
-            outR[i] = 0;
+            outL[i] = 0; outR[i] = 0;
           }
         }
       };
@@ -119,9 +151,9 @@ export class GsnesEmulator {
     }
   }
 
-  async loadGame(profileId, gameId, romBytes, autoResume = true) {
-    await this.ensureCore();
+  async loadGame(profileId, gameId, romBytes, autoResume = true, coreId = 'snes9x2010') {
     this.stop();
+    await this.ensureCore(coreId);
 
     this.profileId = profileId;
     this.gameId = gameId;
@@ -137,14 +169,12 @@ export class GsnesEmulator {
     this.core.HEAPU8.set(romBytes, this.romPtr);
 
     const ok = this.core._gsnes_load_rom(this.romPtr, romBytes.length);
-    if (!ok) {
-      throw new Error('Não foi possível carregar esta ROM no núcleo Snes9x.');
-    }
+    if (!ok) throw new Error('Não foi possível carregar esta ROM no núcleo selecionado.');
 
     this.srcSampleRate = this.core._gsnes_get_sample_rate() || 32040.5;
     this.fps = this.core._gsnes_get_fps() || 60.0988;
 
-    // Restore battery SRAM for this profile
+    // Restore battery SRAM (compatible across both cores!)
     const savedSram = await db.getSram(profileId, gameId);
     const sramSize = this.core._gsnes_sram_size();
     const sramPtr = this.core._gsnes_sram_ptr();
@@ -153,10 +183,10 @@ export class GsnesEmulator {
       this.core.HEAPU8.set(savedSram.subarray(0, len), sramPtr);
     }
 
-    // Quick Resume (Slot 0) if available
+    // Quick Resume (Slot 0 — only if saved with same core)
     if (autoResume) {
       const states = await db.getStates(profileId, gameId);
-      if (states[0] && states[0].data) {
+      if (states[0] && states[0].data && (!states[0].coreId || states[0].coreId === coreId)) {
         this.loadStateBytes(states[0].data);
       }
     }
@@ -169,8 +199,8 @@ export class GsnesEmulator {
     this.loop(this.lastTime);
   }
 
-  setInput(mask) {
-    this.inputMask = mask;
+  setInput(port, mask) {
+    if (port === 0 || port === 1) this.inputMasks[port] = mask;
   }
 
   setPaused(p) {
@@ -178,18 +208,9 @@ export class GsnesEmulator {
     if (!p) this.lastTime = performance.now();
   }
 
-  setMuted(m) {
-    this.muted = m;
-  }
-
-  setFilter(f) {
-    this.filter = f;
-    this.ctx.imageSmoothingEnabled = (f === 'smooth');
-  }
-
-  setAspect(a) {
-    this.aspect = a;
-  }
+  setMuted(m) { this.muted = m; }
+  setFilter(f) { this.filter = f; this.ctx.imageSmoothingEnabled = (f === 'smooth'); }
+  setAspect(a) { this.aspect = a; }
 
   reset() {
     if (this.core && this.running) {
@@ -224,22 +245,21 @@ export class GsnesEmulator {
       const w = this.core._gsnes_get_video_w() || 256;
       const h = this.core._gsnes_get_video_h() || 224;
       const tmp = document.createElement('canvas');
-      tmp.width = 256;
-      tmp.height = 224;
+      tmp.width = 256; tmp.height = 224;
       const tctx = tmp.getContext('2d');
       tctx.imageSmoothingEnabled = false;
       tctx.drawImage(this.offscreen, 0, 0, w, h, 0, 0, 256, 224);
       return tmp.toDataURL('image/jpeg', 0.78);
-    } catch {
-      return null;
-    }
+    } catch { return null; }
   }
 
   async saveStateSlot(slot) {
     const data = this.captureStateBytes();
     if (!data || !this.profileId || !this.gameId) return null;
     const thumb = this.captureThumbnail();
-    return db.saveState(this.profileId, this.gameId, slot, data, thumb);
+    const rec = await db.saveState(this.profileId, this.gameId, slot, data, thumb);
+    rec.coreId = this.coreId;
+    return rec;
   }
 
   async loadStateSlot(slot) {
@@ -262,7 +282,7 @@ export class GsnesEmulator {
   async quickSaveAndPersist() {
     if (!this.running) return;
     await this.saveSram();
-    await this.saveStateSlot(0); // Slot 0 = Quick Resume
+    await this.saveStateSlot(0);
   }
 
   renderFrame() {
@@ -303,6 +323,7 @@ export class GsnesEmulator {
         if (snap) {
           this.loadStateBytes(snap);
           this.core._gsnes_set_input(0, 0);
+          this.core._gsnes_set_input(1, 0);
           this.core._gsnes_run_frame();
           this.renderFrame();
         }
@@ -315,12 +336,12 @@ export class GsnesEmulator {
 
     while (this.accum >= targetStep && ran < maxSteps) {
       this.accum -= targetStep;
-      this.core._gsnes_set_input(0, this.inputMask);
+      this.core._gsnes_set_input(0, this.inputMasks[0]);
+      this.core._gsnes_set_input(1, this.inputMasks[1]);
       this.core._gsnes_run_frame();
       if (ran === 0 || this.fastForward === 1) this.pushAudioFromCore();
       ran++;
 
-      // Rewind snapshot capture every 12 frames
       this.rewindFrameCtr++;
       if (this.rewindFrameCtr >= 12) {
         this.rewindFrameCtr = 0;
@@ -350,12 +371,13 @@ export class GsnesEmulator {
 
   stop() {
     this.running = false;
-    if (this.rafId) {
-      cancelAnimationFrame(this.rafId);
-      this.rafId = null;
-    }
+    if (this.rafId) { cancelAnimationFrame(this.rafId); this.rafId = null; }
     if (this.core) {
       this.core._gsnes_unload();
+      if (this.romPtr) {
+        this.core._free(this.romPtr);
+        this.romPtr = 0;
+      }
     }
   }
 }

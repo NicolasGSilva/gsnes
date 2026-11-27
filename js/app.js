@@ -1,13 +1,14 @@
-// GSNES Main Application Controller (Phase 1: Profiles + Aurora 360 + Snes9x WASM + Guide Menu)
+// GSNES Main Application Controller — Phase 4 Complete
+// Profiles | 5 Console Themes | Instant Parallel Covers | Dual SNES Core | 2P Multiplayer | Button Styles & Remapper
 
 import { db } from './db.js';
 import { parseRomFile, crc32Hex } from './rom.js';
-import { scrapeGameMetadata } from './scraper.js';
+import { buildInitialMetadata, fetchCoversInParallel } from './scraper.js';
 import { sfx } from './sfx.js';
 import { applyPatchFile } from './patcher.js';
 import { folderManager } from './folder.js';
 import { GsnesEmulator } from './emu.js';
-import { InputController } from './controls.js';
+import { InputController, BTN_META, BUTTON_STYLES, DEFAULT_KB_MAP, DEFAULT_GP_MAP } from './controls.js';
 
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
   window.addEventListener('load', () => navigator.serviceWorker.register('./sw.js').catch(() => {}));
@@ -15,19 +16,29 @@ if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
 
 const AVATARS = ['🎮', '🍄', '⭐', '🔥', '🦖', '🦊', '👾', '🏆', '💎', '⚡', '🌸', '🐱'];
 
+const THEMES = [
+  { id: 'aurora360', name: 'Aurora 360', short: '360', color: '#22c55e', desc: 'Carrossel 3D Cover Flow estilo Xbox 360 desbloqueado + sons metálicos' },
+  { id: 'switch', name: 'Switch', short: 'SW', color: '#00d4ff', desc: 'Capas quadradas limpas, destaque ciano e cliques rápidos estilo Nintendo' },
+  { id: 'ps5', name: 'PS5', short: 'PS5', color: '#3b82f6', desc: 'Barra superior compacta, arte em tela cheia cinematográfica e sons suaves' },
+  { id: 'steamdeck', name: 'Steam Deck', short: 'SD', color: '#1a9fff', desc: 'Cartões widescreen Big Picture com painel de informações e sons táteis' },
+  { id: 'xboxseries', name: 'Xbox Series', short: 'XSX', color: '#107c10', desc: 'Bloco principal destacado na base + Menu Guia em gaveta lateral esquerda' }
+];
+
 const state = {
-  screen: 'profiles', // profiles | dash | play
+  screen: 'profiles',
   profiles: [],
   activeProfile: null,
   games: [],
   userGames: {},
-  filter: 'all', // all | recent | fav
+  filter: 'all',
+  sort: 'az',
+  search: '',
   selectedIdx: 0,
   playingGame: null,
+  remapMode: 'kb',
   wakeLock: null
 };
 
-// DOM refs
 const $ = (id) => document.getElementById(id);
 const screenProfiles = $('screenProfiles');
 const screenDash = $('screenDash');
@@ -43,10 +54,10 @@ function showToast(msg, ms = 2400) {
 }
 
 function formatPlayTime(sec) {
-  if (!sec || sec < 60) return '< 1 min';
+  if (!sec || sec < 60) return '< 1m';
   const h = Math.floor(sec / 3600);
   const m = Math.floor((sec % 3600) / 60);
-  return h > 0 ? `${h}h ${m}m` : `${m} min`;
+  return h > 0 ? `${h}h ${m}m` : `${m}m`;
 }
 
 function showScreen(name) {
@@ -57,15 +68,12 @@ function showScreen(name) {
   input.inGame = (name === 'play' && $('guideOverlay').classList.contains('hidden'));
 }
 
-// Clock
 function updateClock() {
-  const d = new Date();
-  $('dashClock').textContent = d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+  $('dashClock').textContent = new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
 }
 updateClock();
 setInterval(updateClock, 15000);
 
-// Wake Lock while playing
 async function acquireWakeLock() {
   try {
     if ('wakeLock' in navigator && !state.wakeLock) {
@@ -92,7 +100,7 @@ const emu = new GsnesEmulator($('emuCanvas'), async (secs) => {
 });
 
 const input = new InputController({
-  onMaskChange: (mask) => emu.setInput(mask),
+  onMaskChange: (port, mask) => emu.setInput(port, mask),
   onNav: (dir) => handleDashNav(dir),
   onGuide: () => toggleGuideMenu(),
   onRewind: (active) => {
@@ -103,6 +111,12 @@ const input = new InputController({
     emu.fastForward = active ? 2 : 1;
     $('btnFastFwd').textContent = `${emu.fastForward}x`;
     $('btnFastFwd').classList.toggle('active', active);
+  },
+  onPadCountChange: (count) => {
+    const badge = $('padBadge');
+    badge.classList.toggle('hidden', count === 0);
+    badge.textContent = count >= 2 ? '🎮 2P Local' : '🎮 1P BT';
+    if (count >= 2) showToast('2 controles conectados! Modo 2 Jogadores ativo.');
   }
 });
 
@@ -160,11 +174,7 @@ function openNewProfileModal() {
   setTimeout(() => $('inpProfileName').focus(), 50);
 }
 
-$('btnCancelProfile').addEventListener('click', () => {
-  sfx.play('back');
-  $('modalProfile').classList.add('hidden');
-});
-
+$('btnCancelProfile').addEventListener('click', () => { sfx.play('back'); $('modalProfile').classList.add('hidden'); });
 $('btnSaveProfile').addEventListener('click', async () => {
   const name = $('inpProfileName').value.trim();
   if (!name) return;
@@ -176,12 +186,16 @@ $('btnSaveProfile').addEventListener('click', async () => {
     createdAt: Date.now(),
     settings: {
       theme: 'aurora360',
+      btnStyle: 'nintendo',
+      core: 'snes9x2010',
       filter: 'sharp',
       aspect: '4:3',
       autoRun: false,
       comboBtn: true,
       uiSounds: true,
       muted: false,
+      kbMap: { ...DEFAULT_KB_MAP },
+      gpMap: { ...DEFAULT_GP_MAP },
       touchLayouts: {}
     }
   };
@@ -205,84 +219,19 @@ async function selectProfile(profile) {
   showScreen('dash');
   renderDashboard();
 
-  // Show Folder button on Android APK and Desktop Chrome/Edge
   if (folderManager.hasFolderSupport()) {
-    const bf = $('btnFolder');
-    bf.classList.remove('hidden');
-    bf.textContent = folderManager.folderName ? `Escanear (${folderManager.folderName})` : 'Pasta de Jogos';
+    $('btnFolder').classList.remove('hidden');
+    $('btnFolderLabel').textContent = folderManager.folderName ? `Escanear Pasta (${folderManager.folderName})` : 'Vincular Pasta de Jogos';
     if (folderManager.mode === 'android' && folderManager.folderName) {
       scanLinkedFolder(true);
     }
   }
-  refreshMissingCovers();
-}
-
-async function refreshMissingCovers() {
-  const missing = state.games.filter((g) => !g.boxart);
-  if (missing.length === 0) return;
-  let updated = false;
-  for (const g of missing) {
-    try {
-      const fresh = await scrapeGameMetadata(g);
-      if (fresh.boxart || fresh.snap) {
-        const merged = { ...g, boxart: fresh.boxart || g.boxart, snap: fresh.snap || g.snap };
-        await db.saveGame(merged, null);
-        updated = true;
-      }
-    } catch (_) {}
-  }
-  if (updated) {
-    state.games = await db.getGames();
-    if (state.screen === 'dash') renderDashboard();
-  }
+  runParallelCoverSync();
 }
 
 function getOrientKey() {
   return window.innerWidth > window.innerHeight ? 'landscape' : 'portrait';
 }
-
-const THEMES = [
-  { id: 'aurora360', name: 'Aurora 360', short: '360', color: '#22c55e', desc: 'Carrossel 3D Cover Flow estilo Xbox 360 desbloqueado + sons metálicos' },
-  { id: 'switch', name: 'Switch', short: 'SW', color: '#00d4ff', desc: 'Capas quadradas limpas, destaque ciano e cliques rápidos estilo Nintendo' },
-  { id: 'ps5', name: 'PS5', short: 'PS5', color: '#3b82f6', desc: 'Barra superior compacta, arte em tela cheia cinematográfica e sons suaves' },
-  { id: 'steamdeck', name: 'Steam Deck', short: 'SD', color: '#1a9fff', desc: 'Cartões widescreen Big Picture com painel de informações e sons táteis' },
-  { id: 'xboxseries', name: 'Xbox Series', short: 'XSX', color: '#107c10', desc: 'Bloco principal destacado na base + Menu Guia em gaveta lateral esquerda' }
-];
-
-function openThemeModal() {
-  sfx.play('select');
-  const cur = state.activeProfile?.settings?.theme || 'aurora360';
-  const grid = $('themeGrid');
-  grid.innerHTML = '';
-  THEMES.forEach((t) => {
-    const btn = document.createElement('button');
-    btn.type = 'button';
-    btn.className = 'theme-opt' + (t.id === cur ? ' selected' : '');
-    btn.innerHTML = `
-      <div class="theme-swatch" style="background:${t.color}">${t.short}</div>
-      <div class="theme-meta">
-        <strong>${t.name}</strong>
-        <small>${t.desc}</small>
-      </div>
-    `;
-    btn.addEventListener('click', async () => {
-      await patchSettings({ theme: t.id });
-      sfx.play('boot');
-      grid.querySelectorAll('.theme-opt').forEach((x) => x.classList.remove('selected'));
-      btn.classList.add('selected');
-      showToast(`Interface alterada para ${t.name}!`);
-    });
-    grid.appendChild(btn);
-  });
-  $('modalTheme').classList.remove('hidden');
-}
-
-$('btnOpenTheme').addEventListener('click', openThemeModal);
-$('btnGuideTheme').addEventListener('click', openThemeModal);
-$('btnCloseTheme').addEventListener('click', () => {
-  sfx.play('back');
-  $('modalTheme').classList.add('hidden');
-});
 
 function applyProfileSettings() {
   const s = state.activeProfile?.settings || {};
@@ -290,8 +239,15 @@ function applyProfileSettings() {
   const themeObj = THEMES.find((t) => t.id === themeId) || THEMES[0];
   document.body.dataset.theme = themeId;
   sfx.theme = themeId;
-  $('btnOpenTheme').textContent = `Tema: ${themeObj.name}`;
+  $('lblCurrentTheme').textContent = themeObj.name;
   $('btnGuideTheme').textContent = themeObj.name;
+
+  const btnStyle = s.btnStyle || 'nintendo';
+  const styleObj = BUTTON_STYLES[btnStyle] || BUTTON_STYLES.nintendo;
+  input.applyButtonStyle(btnStyle);
+  input.setMappings(s.kbMap, s.gpMap);
+  $('lblCurrentBtnStyle').textContent = styleObj.label;
+  $('btnGuideControls').textContent = styleObj.label;
 
   sfx.enabled = s.uiSounds !== false;
   emu.setFilter(s.filter || 'sharp');
@@ -309,11 +265,13 @@ function applyProfileSettings() {
   const lay = s.touchLayouts?.[getOrientKey()];
   input.applyTouchLayout(lay);
   $('rngScale').value = String(lay?.scale ?? 1);
-  $('rngOpacity').value = String(lay?.opacity ?? 0.82);
+  $('rngOpacity').value = String(lay?.opacity ?? 0.85);
 
-  // Sync Guide Menu buttons
+  const activeCore = state.playingGame?.core || s.core || 'snes9x2010';
+  document.querySelectorAll('#segCore .seg-btn').forEach((b) => b.classList.toggle('active', b.dataset.val === activeCore));
   document.querySelectorAll('#segFilter .seg-btn').forEach((b) => b.classList.toggle('active', b.dataset.val === (s.filter || 'sharp')));
   document.querySelectorAll('#segAspect .seg-btn').forEach((b) => b.classList.toggle('active', b.dataset.val === (s.aspect || '4:3')));
+  document.querySelectorAll('#segBtnStyle .seg-btn').forEach((b) => b.classList.toggle('active', b.dataset.val === btnStyle));
   $('btnAutoRun').textContent = s.autoRun ? 'ON' : 'OFF';
   $('btnAutoRun').classList.toggle('active', !!s.autoRun);
   $('btnComboToggle').textContent = s.comboBtn === false ? 'OFF' : 'ON';
@@ -324,23 +282,68 @@ function applyProfileSettings() {
 
 window.addEventListener('resize', () => {
   if (state.activeProfile) {
-    const lay = state.activeProfile.settings?.touchLayouts?.[getOrientKey()];
-    input.applyTouchLayout(lay);
+    input.applyTouchLayout(state.activeProfile.settings?.touchLayouts?.[getOrientKey()]);
   }
 });
 
+async function patchSettings(patch) {
+  state.activeProfile.settings = { ...state.activeProfile.settings, ...patch };
+  await db.saveProfile(state.activeProfile);
+  applyProfileSettings();
+}
+
 // =========================================================================
-// SCREEN 2: AURORA 360 DASHBOARD
+// FAST PARALLEL BACKGROUND COVER SYNC
+// =========================================================================
+let syncingCovers = false;
+async function runParallelCoverSync() {
+  if (syncingCovers) return;
+  const missing = state.games.filter((g) => !g.boxart);
+  if (missing.length === 0) return;
+  syncingCovers = true;
+  try {
+    await fetchCoversInParallel(missing, async (game, boxart, snap) => {
+      const merged = { ...game, boxart: boxart || game.boxart, snap: snap || game.snap };
+      await db.saveGame(merged, null);
+      const idx = state.games.findIndex((x) => x.id === game.id);
+      if (idx >= 0) state.games[idx] = merged;
+      if (state.screen === 'dash') {
+        // Update tile artwork live without jarring scroll reset
+        const tile = document.querySelector(`.game-tile[data-id="${game.id}"] .tile-art`);
+        if (tile && merged.boxart) {
+          const favHtml = state.userGames[game.id]?.favorite ? '<span class="tile-fav">&#9733;</span>' : '';
+          tile.innerHTML = `<img src="${merged.boxart}" alt="${merged.title}" />${favHtml}`;
+        }
+        const cur = getFilteredGames()[state.selectedIdx];
+        if (cur && cur.id === game.id) updateSelectedDetails(merged);
+      }
+    }, 6);
+  } finally {
+    syncingCovers = false;
+  }
+}
+
+// =========================================================================
+// SCREEN 2: MULTI-THEME DASHBOARD & ACTIONS MENU
 // =========================================================================
 function getFilteredGames() {
-  const list = [...state.games];
-  if (state.filter === 'fav') {
-    return list.filter((g) => state.userGames[g.id]?.favorite);
+  let list = [...state.games];
+  if (state.search) {
+    const q = state.search.toLowerCase();
+    list = list.filter((g) => (g.title || '').toLowerCase().includes(q) || (g.genre || '').toLowerCase().includes(q));
   }
-  if (state.filter === 'recent') {
-    return list
-      .filter((g) => (state.userGames[g.id]?.lastPlayed || 0) > 0)
-      .sort((a, b) => (state.userGames[b.id]?.lastPlayed || 0) - (state.userGames[a.id]?.lastPlayed || 0));
+  if (state.filter === 'fav') {
+    list = list.filter((g) => state.userGames[g.id]?.favorite);
+  } else if (state.filter === 'recent') {
+    list = list.filter((g) => (state.userGames[g.id]?.lastPlayed || 0) > 0);
+  }
+
+  if (state.sort === 'recent' || state.filter === 'recent') {
+    list.sort((a, b) => (state.userGames[b.id]?.lastPlayed || 0) - (state.userGames[a.id]?.lastPlayed || 0));
+  } else if (state.sort === 'most') {
+    list.sort((a, b) => (state.userGames[b.id]?.playTimeSec || 0) - (state.userGames[a.id]?.playTimeSec || 0));
+  } else {
+    list.sort((a, b) => (a.title || '').localeCompare(b.title || ''));
   }
   return list;
 }
@@ -369,6 +372,7 @@ function renderDashboard() {
     const tile = document.createElement('div');
     tile.className = 'game-tile' + (idx === state.selectedIdx ? ' selected' : '');
     tile.dataset.idx = String(idx);
+    tile.dataset.id = g.id;
     tile.innerHTML = `
       <div class="tile-art">
         ${g.boxart ? `<img src="${g.boxart}" alt="${g.title}" loading="lazy" />` : `<div class="tile-fallback">${g.title}</div>`}
@@ -377,16 +381,13 @@ function renderDashboard() {
       <div class="tile-label">${g.title}</div>
     `;
     tile.addEventListener('click', () => {
-      if (state.selectedIdx === idx) {
-        launchGame(g);
-      } else {
-        selectGameIndex(idx);
-      }
+      if (state.selectedIdx === idx) launchGame(g);
+      else selectGameIndex(idx);
     });
     track.appendChild(tile);
   });
 
-  updateSelectedDetails(games[state.selectedIdx], false);
+  updateSelectedDetails(games[state.selectedIdx]);
 }
 
 function selectGameIndex(idx, playSound = true) {
@@ -396,13 +397,12 @@ function selectGameIndex(idx, playSound = true) {
   if (clamped !== state.selectedIdx && playSound) sfx.play('move');
   state.selectedIdx = clamped;
 
-  const track = $('coverflowTrack');
-  track.querySelectorAll('.game-tile').forEach((el, i) => {
+  $('coverflowTrack').querySelectorAll('.game-tile').forEach((el, i) => {
     const sel = i === clamped;
     el.classList.toggle('selected', sel);
     if (sel) el.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
   });
-  updateSelectedDetails(games[clamped], true);
+  updateSelectedDetails(games[clamped]);
 }
 
 function updateSelectedDetails(game) {
@@ -410,14 +410,15 @@ function updateSelectedDetails(game) {
   const ug = state.userGames[game.id] || {};
   $('detTitle').textContent = game.title;
   $('detSummary').textContent = game.summary || '';
+  const coreLabel = (game.core || state.activeProfile?.settings?.core) === 'snes9x163' ? '1.63 HD' : 'Leve';
   $('detChips').innerHTML = `
     <span class="chip">${game.year || 'SNES'}</span>
     <span class="chip">${game.developer || 'Nintendo'}</span>
     <span class="chip">${game.genre || 'Clássico'}</span>
-    <span class="chip">${game.region || 'USA'}</span>
-    <span class="chip">Jogado: ${formatPlayTime(ug.playTimeSec)}</span>
+    <span class="chip">${coreLabel}</span>
+    <span class="chip">${formatPlayTime(ug.playTimeSec)}</span>
   `;
-  $('btnFavGame').innerHTML = ug.favorite ? '&#9733; Favoritado' : '&#9734; Favoritar';
+  $('btnFavGame').innerHTML = ug.favorite ? '&#9733; Favorito' : '&#9734; Favorito';
   const bg = game.snap || game.boxart;
   $('dashBackdrop').style.backgroundImage = bg ? `url("${bg}")` : '';
 }
@@ -436,7 +437,35 @@ function handleDashNav(dir) {
   }
 }
 
-// Filter tabs
+// Actions Menu Modal (keeps mobile header 100% clean!)
+function openActionsMenu() {
+  sfx.play('select');
+  const totalSec = Object.values(state.userGames).reduce((acc, u) => acc + (u.playTimeSec || 0), 0);
+  const favCount = Object.values(state.userGames).filter((u) => u.favorite).length;
+  $('statGames').textContent = String(state.games.length);
+  $('statFavs').textContent = String(favCount);
+  $('statHours').textContent = formatPlayTime(totalSec);
+  $('modalMenu').classList.remove('hidden');
+}
+
+$('btnOpenMenu').addEventListener('click', openActionsMenu);
+$('btnCloseMenu').addEventListener('click', () => { sfx.play('back'); $('modalMenu').classList.add('hidden'); });
+
+$('inpSearch').addEventListener('input', (e) => {
+  state.search = e.target.value.trim();
+  state.selectedIdx = 0;
+  renderDashboard();
+});
+
+document.querySelectorAll('#segSort .seg-btn').forEach((b) => {
+  b.addEventListener('click', () => {
+    sfx.play('move');
+    state.sort = b.dataset.val;
+    document.querySelectorAll('#segSort .seg-btn').forEach((x) => x.classList.toggle('active', x === b));
+    renderDashboard();
+  });
+});
+
 document.querySelectorAll('.ftab').forEach((btn) => {
   btn.addEventListener('click', () => {
     sfx.play('move');
@@ -447,29 +476,130 @@ document.querySelectorAll('.ftab').forEach((btn) => {
   });
 });
 
-$('btnSwitchUser').addEventListener('click', () => {
+$('btnSwitchUser').addEventListener('click', () => { sfx.play('back'); showScreen('profiles'); });
+
+// Theme Picker Modal
+function openThemeModal() {
+  $('modalMenu').classList.add('hidden');
+  sfx.play('select');
+  const cur = state.activeProfile?.settings?.theme || 'aurora360';
+  const grid = $('themeGrid');
+  grid.innerHTML = '';
+  THEMES.forEach((t) => {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'theme-opt' + (t.id === cur ? ' selected' : '');
+    btn.innerHTML = `
+      <div class="theme-swatch" style="background:${t.color}">${t.short}</div>
+      <div class="theme-meta"><strong>${t.name}</strong><small>${t.desc}</small></div>
+    `;
+    btn.addEventListener('click', async () => {
+      await patchSettings({ theme: t.id });
+      sfx.play('boot');
+      grid.querySelectorAll('.theme-opt').forEach((x) => x.classList.remove('selected'));
+      btn.classList.add('selected');
+      showToast(`Interface alterada para ${t.name}!`);
+    });
+    grid.appendChild(btn);
+  });
+  $('modalTheme').classList.remove('hidden');
+}
+
+$('btnOpenTheme').addEventListener('click', openThemeModal);
+$('btnGuideTheme').addEventListener('click', openThemeModal);
+$('btnCloseTheme').addEventListener('click', () => { sfx.play('back'); $('modalTheme').classList.add('hidden'); });
+
+// Controls & Button Style Remapper Modal
+function renderRemapList() {
+  const list = $('remapList');
+  list.innerHTML = '';
+  const isKb = state.remapMode === 'kb';
+  const curMap = isKb ? input.kbMap : input.gpMap;
+
+  BTN_META.forEach((item) => {
+    const row = document.createElement('div');
+    row.className = 'remap-item';
+    const val = curMap[item.bit];
+    const lbl = isKb ? String(val || '-').replace('Key', '').replace('Arrow', '') : `Btn ${val ?? '-'}`;
+    row.innerHTML = `<span>${item.name}</span><button type="button" class="remap-key">${lbl}</button>`;
+    const keyBtn = row.querySelector('.remap-key');
+    keyBtn.addEventListener('click', async () => {
+      input.cancelCapture();
+      keyBtn.classList.add('listening');
+      keyBtn.textContent = isKb ? 'Tecla...' : 'Botão...';
+      const captured = await input.captureNextInput(state.remapMode);
+      keyBtn.classList.remove('listening');
+      if (captured !== null && captured !== undefined) {
+        if (isKb) {
+          const next = { ...input.kbMap, [item.bit]: captured };
+          await patchSettings({ kbMap: next });
+        } else {
+          const next = { ...input.gpMap, [item.bit]: captured };
+          await patchSettings({ gpMap: next });
+        }
+        sfx.play('select');
+      }
+      renderRemapList();
+    });
+    list.appendChild(row);
+  });
+}
+
+function openControlsModal() {
+  $('modalMenu').classList.add('hidden');
+  sfx.play('select');
+  renderRemapList();
+  $('modalControls').classList.remove('hidden');
+}
+
+$('btnOpenControls').addEventListener('click', openControlsModal);
+$('btnGuideControls').addEventListener('click', openControlsModal);
+$('btnCloseControls').addEventListener('click', () => {
+  input.cancelCapture();
   sfx.play('back');
-  showScreen('profiles');
+  $('modalControls').classList.add('hidden');
 });
 
-// ROM Importer (supports multiple .sfc / .smc / .zip at once!)
+document.querySelectorAll('#segBtnStyle .seg-btn').forEach((b) => {
+  b.addEventListener('click', async () => {
+    sfx.play('move');
+    await patchSettings({ btnStyle: b.dataset.val });
+    showToast(`Botões alterados para ${BUTTON_STYLES[b.dataset.val].label}!`);
+  });
+});
+
+document.querySelectorAll('#segRemapMode .seg-btn').forEach((b) => {
+  b.addEventListener('click', () => {
+    input.cancelCapture();
+    sfx.play('move');
+    state.remapMode = b.dataset.val;
+    document.querySelectorAll('#segRemapMode .seg-btn').forEach((x) => x.classList.toggle('active', x === b));
+    renderRemapList();
+  });
+});
+
+$('btnResetMap').addEventListener('click', async () => {
+  await patchSettings({ kbMap: { ...DEFAULT_KB_MAP }, gpMap: { ...DEFAULT_GP_MAP } });
+  renderRemapList();
+  showToast('Mapeamento padrão restaurado.');
+});
+
+// Instant ROM Importer + Parallel Background Covers
 async function importRomFiles(files, copyToFolder = false) {
   if (!files || files.length === 0) return;
   let added = 0;
   for (let i = 0; i < files.length; i++) {
     const f = files[i];
-    showToast(`Importando (${i + 1}/${files.length}): ${f.name}...`, 6000);
     try {
       const parsed = await parseRomFile(f);
-      showToast(`Buscando capa e dados: ${parsed.internalTitle || f.name}...`, 6000);
-      const meta = await scrapeGameMetadata(parsed);
+      const meta = buildInitialMetadata(parsed);
       await db.saveGame(meta, parsed.bytes);
       if (copyToFolder && folderManager.hasFolderSupport() && (folderManager.pcDirHandle || folderManager.folderName)) {
         try { await folderManager.storeInFolder(f, false); } catch (_) {}
       }
       added++;
     } catch (err) {
-      showToast(`Erro em ${f.name}: ${err.message}`, 4000);
+      showToast(`Erro em ${f.name}: ${err.message}`, 3500);
     }
   }
   if (added > 0) {
@@ -478,49 +608,62 @@ async function importRomFiles(files, copyToFolder = false) {
     state.filter = 'all';
     document.querySelectorAll('.ftab').forEach((b) => b.classList.toggle('active', b.dataset.filter === 'all'));
     renderDashboard();
-    showToast(`${added} jogo(s) adicionado(s) à biblioteca GSNES!`, 2600);
+    showToast(`${added} jogo(s) adicionados! Baixando capas em paralelo...`, 2600);
+    runParallelCoverSync();
   }
 }
 
-$('btnAddRom').addEventListener('click', () => $('romFileInput').click());
+$('btnAddRom').addEventListener('click', () => { $('modalMenu').classList.add('hidden'); $('romFileInput').click(); });
 $('btnEmptyAdd').addEventListener('click', () => $('romFileInput').click());
-$('romFileInput').addEventListener('change', (e) => {
-  importRomFiles(e.target.files, true);
+$('romFileInput').addEventListener('change', (e) => { importRomFiles(e.target.files, true); e.target.value = ''; });
+
+// Custom Cover Picker from Gallery
+$('btnCustomCover').addEventListener('click', () => {
+  if (getFilteredGames()[state.selectedIdx]) $('coverFileInput').click();
+});
+$('coverFileInput').addEventListener('change', async (e) => {
+  const f = e.target.files[0];
   e.target.value = '';
-});
-
-$('btnPlayGame').addEventListener('click', () => {
   const g = getFilteredGames()[state.selectedIdx];
-  if (g) launchGame(g);
+  if (!f || !g) return;
+  const dataUrl = await new Promise((resolve) => {
+    const fr = new FileReader();
+    fr.onloadend = () => resolve(fr.result);
+    fr.readAsDataURL(f);
+  });
+  const updated = { ...g, boxart: dataUrl };
+  await db.saveGame(updated, null);
+  state.games = await db.getGames();
+  renderDashboard();
+  showToast('Capa personalizada salva!');
 });
 
+$('btnPlayGame').addEventListener('click', () => { const g = getFilteredGames()[state.selectedIdx]; if (g) launchGame(g); });
 $('btnFavGame').addEventListener('click', async () => {
   const g = getFilteredGames()[state.selectedIdx];
   if (!g || !state.activeProfile) return;
   const cur = state.userGames[g.id] || {};
-  const next = await db.saveUserGame(state.activeProfile.id, g.id, { favorite: !cur.favorite });
-  state.userGames[g.id] = next;
+  state.userGames[g.id] = await db.saveUserGame(state.activeProfile.id, g.id, { favorite: !cur.favorite });
   sfx.play('select');
   renderDashboard();
 });
-
 $('btnDelGame').addEventListener('click', async () => {
   const g = getFilteredGames()[state.selectedIdx];
-  if (!g) return;
-  if (!confirm(`Remover "${g.title}" da biblioteca GSNES?`)) return;
+  if (!g || !confirm(`Remover "${g.title}" da biblioteca GSNES?`)) return;
   await db.deleteGame(g.id);
   state.games = await db.getGames();
   sfx.play('back');
   renderDashboard();
-  showToast('Jogo removido da biblioteca.');
+  showToast('Jogo removido.');
 });
 
 // =========================================================================
-// SCREEN 3: LAUNCH GAME + GUIDE MENU + TOUCH EDITOR
+// SCREEN 3: DUAL-CORE PLAYER + GUIDE MENU + TOUCH EDITOR
 // =========================================================================
-async function launchGame(game) {
+async function launchGame(game, forcedCore = null) {
   sfx.play('select');
-  showToast(`Carregando ${game.title}...`, 4000);
+  const coreId = forcedCore || game.core || state.activeProfile?.settings?.core || 'snes9x2010';
+  showToast(`Carregando ${game.title} (${coreId === 'snes9x163' ? 'Snes9x 1.63 HD' : 'Snes9x Leve'})...`, 3500);
   try {
     const romBytes = await db.getRom(game.id);
     if (!romBytes) throw new Error('ROM não encontrada no armazenamento local.');
@@ -529,13 +672,11 @@ async function launchGame(game) {
     showScreen('play');
     applyProfileSettings();
 
-    // Auto-show touch controls on touch devices, allow toggle on desktop
     const isTouch = 'ontouchstart' in window || navigator.maxTouchPoints > 0;
     $('touchOverlay').classList.toggle('hidden-touch', !isTouch);
 
-    await emu.loadGame(state.activeProfile.id, game.id, romBytes, true);
-    const next = await db.saveUserGame(state.activeProfile.id, game.id, { lastPlayed: Date.now() });
-    state.userGames[game.id] = next;
+    await emu.loadGame(state.activeProfile.id, game.id, romBytes, true, coreId);
+    state.userGames[game.id] = await db.saveUserGame(state.activeProfile.id, game.id, { lastPlayed: Date.now() });
     acquireWakeLock();
   } catch (err) {
     showToast(err.message || String(err), 4000);
@@ -553,9 +694,7 @@ async function renderStatesGrid() {
     const card = document.createElement('div');
     card.className = 'state-slot';
     card.innerHTML = `
-      <div class="state-thumb">
-        ${st?.thumb ? `<img src="${st.thumb}" alt="Slot ${slot}" />` : `<span>Slot ${slot}</span>`}
-      </div>
+      <div class="state-thumb">${st?.thumb ? `<img src="${st.thumb}" alt="Slot ${slot}" />` : `<span>Slot ${slot}</span>`}</div>
       <div class="state-btns">
         <button type="button" data-act="save">Salvar</button>
         <button type="button" data-act="load" ${st ? '' : 'disabled'}>Carregar</button>
@@ -568,8 +707,7 @@ async function renderStatesGrid() {
       renderStatesGrid();
     });
     card.querySelector('[data-act="load"]').addEventListener('click', async () => {
-      const ok = await emu.loadStateSlot(slot);
-      if (ok) {
+      if (await emu.loadStateSlot(slot)) {
         sfx.play('load');
         toggleGuideMenu(false);
         showToast(`Slot ${slot} carregado!`);
@@ -587,6 +725,7 @@ function toggleGuideMenu(forceOpen = null) {
     emu.setPaused(true);
     input.inGame = false;
     overlay.classList.remove('hidden');
+    applyProfileSettings();
     renderStatesGrid();
   } else {
     sfx.play('back');
@@ -600,7 +739,6 @@ $('btnGuide').addEventListener('click', () => toggleGuideMenu(true));
 $('btnGuideClose').addEventListener('click', () => toggleGuideMenu(false));
 $('btnToggleTouch').addEventListener('click', () => $('touchOverlay').classList.toggle('hidden-touch'));
 
-// Rewind & Fast-Forward HUD buttons
 $('btnRewind').addEventListener('pointerdown', (e) => { e.preventDefault(); emu.rewinding = true; $('btnRewind').classList.add('active'); });
 const stopRew = () => { emu.rewinding = false; $('btnRewind').classList.remove('active'); };
 $('btnRewind').addEventListener('pointerup', stopRew);
@@ -612,39 +750,32 @@ $('btnFastFwd').addEventListener('click', () => {
   $('btnFastFwd').classList.toggle('active', emu.fastForward > 1);
 });
 
-// Guide Menu settings
-async function patchSettings(patch) {
-  state.activeProfile.settings = { ...state.activeProfile.settings, ...patch };
-  await db.saveProfile(state.activeProfile);
-  applyProfileSettings();
-}
-
-document.querySelectorAll('#segFilter .seg-btn').forEach((b) => {
-  b.addEventListener('click', () => { sfx.play('move'); patchSettings({ filter: b.dataset.val }); });
-});
-document.querySelectorAll('#segAspect .seg-btn').forEach((b) => {
-  b.addEventListener('click', () => { sfx.play('move'); patchSettings({ aspect: b.dataset.val }); });
-});
-$('btnAutoRun').addEventListener('click', () => {
-  sfx.play('move');
-  patchSettings({ autoRun: !state.activeProfile.settings.autoRun });
-});
-$('btnComboToggle').addEventListener('click', () => {
-  sfx.play('move');
-  patchSettings({ comboBtn: state.activeProfile.settings.comboBtn === false });
-});
-$('btnMuteGame').addEventListener('click', () => {
-  patchSettings({ muted: !state.activeProfile.settings.muted });
+// Dual Core Switcher (saves per-game preference & reloads with SRAM intact!)
+document.querySelectorAll('#segCore .seg-btn').forEach((b) => {
+  b.addEventListener('click', async () => {
+    const newCore = b.dataset.val;
+    if (!state.playingGame || emu.coreId === newCore) return;
+    sfx.play('select');
+    await emu.saveSram();
+    const updated = { ...state.playingGame, core: newCore };
+    await db.saveGame(updated, null);
+    state.playingGame = updated;
+    const idx = state.games.findIndex((x) => x.id === updated.id);
+    if (idx >= 0) state.games[idx] = updated;
+    $('guideOverlay').classList.add('hidden');
+    await launchGame(updated, newCore);
+  });
 });
 
-$('btnResetGame').addEventListener('click', () => {
-  emu.reset();
-  toggleGuideMenu(false);
-  showToast('Jogo reiniciado.');
-});
+document.querySelectorAll('#segFilter .seg-btn').forEach((b) => b.addEventListener('click', () => { sfx.play('move'); patchSettings({ filter: b.dataset.val }); }));
+document.querySelectorAll('#segAspect .seg-btn').forEach((b) => b.addEventListener('click', () => { sfx.play('move'); patchSettings({ aspect: b.dataset.val }); }));
+$('btnAutoRun').addEventListener('click', () => { sfx.play('move'); patchSettings({ autoRun: !state.activeProfile.settings.autoRun }); });
+$('btnComboToggle').addEventListener('click', () => { sfx.play('move'); patchSettings({ comboBtn: state.activeProfile.settings.comboBtn === false }); });
+$('btnMuteGame').addEventListener('click', () => patchSettings({ muted: !state.activeProfile.settings.muted }));
 
+$('btnResetGame').addEventListener('click', () => { emu.reset(); toggleGuideMenu(false); showToast('Jogo reiniciado.'); });
 $('btnExitGame').addEventListener('click', async () => {
-  showToast('Salvando Quick Resume...', 2000);
+  showToast('Salvando Quick Resume...', 1800);
   await emu.quickSaveAndPersist();
   emu.stop();
   releaseWakeLock();
@@ -657,13 +788,9 @@ $('btnExitGame').addEventListener('click', async () => {
 // Touch Layout Editor
 function saveCurrentTouchLayout() {
   const key = getOrientKey();
-  const scale = parseFloat($('rngScale').value);
-  const opacity = parseFloat($('rngOpacity').value);
-  const layout = input.readTouchLayout(scale, opacity);
-  const layouts = { ...(state.activeProfile.settings.touchLayouts || {}), [key]: layout };
-  patchSettings({ touchLayouts: layouts });
+  const layout = input.readTouchLayout(parseFloat($('rngScale').value), parseFloat($('rngOpacity').value));
+  patchSettings({ touchLayouts: { ...(state.activeProfile.settings.touchLayouts || {}), [key]: layout } });
 }
-
 input.initLayoutEditor(saveCurrentTouchLayout);
 
 $('btnEditLayout').addEventListener('click', () => {
@@ -674,18 +801,14 @@ $('btnEditLayout').addEventListener('click', () => {
   input.editMode = true;
   showToast('Arraste os controles na tela para reposicionar!');
 });
-
 $('rngScale').addEventListener('input', saveCurrentTouchLayout);
 $('rngOpacity').addEventListener('input', saveCurrentTouchLayout);
-
 $('btnResetLayout').addEventListener('click', () => {
-  const key = getOrientKey();
   const layouts = { ...(state.activeProfile.settings.touchLayouts || {}) };
-  delete layouts[key];
+  delete layouts[getOrientKey()];
   patchSettings({ touchLayouts: layouts });
-  showToast('Layout dos botões restaurado.');
+  showToast('Layout restaurado.');
 });
-
 $('btnDoneLayout').addEventListener('click', () => {
   input.editMode = false;
   $('touchOverlay').classList.remove('editing');
@@ -695,45 +818,27 @@ $('btnDoneLayout').addEventListener('click', () => {
   showToast('Layout salvo!');
 });
 
-// Quick Resume auto-save when switching apps on mobile
-document.addEventListener('visibilitychange', () => {
-  if (document.hidden && state.screen === 'play' && emu.running) {
-    emu.quickSaveAndPersist();
-  }
-});
-
-// =========================================================================
-// PHASE 3: GAMES FOLDER SCANNER + IPS/BPS PATCHER + SRAM EXPORT/IMPORT
-// =========================================================================
+// Folder Scanner + IPS/BPS Patcher + SRAM Export/Import
 async function scanLinkedFolder(silent = false) {
   try {
-    if (!silent) showToast('Escaneando pasta de jogos...', 4000);
+    if (!silent) showToast('Escaneando pasta de jogos...', 3500);
     const files = await folderManager.scanFolder();
     const existingNames = new Set(state.games.map((g) => g.filename));
     const freshFiles = files.filter((f) => !existingNames.has(f.name));
-    if (freshFiles.length > 0) {
-      await importRomFiles(freshFiles);
-    } else if (!silent) {
-      showToast('Pasta sincronizada — nenhum jogo novo encontrado.');
-    }
+    if (freshFiles.length > 0) await importRomFiles(freshFiles, false);
+    else if (!silent) showToast('Pasta sincronizada — nenhum jogo novo.');
   } catch (err) {
-    if (!silent) showToast('Erro ao escanear pasta: ' + err.message, 4000);
+    if (!silent) showToast('Erro ao escanear pasta: ' + err.message, 3500);
   }
 }
 
 $('btnFolder').addEventListener('click', async () => {
+  $('modalMenu').classList.add('hidden');
   try {
-    if (folderManager.mode === 'desktop' && !folderManager.pcDirHandle) {
+    if ((folderManager.mode === 'desktop' && !folderManager.pcDirHandle) ||
+        (folderManager.mode === 'android' && !folderManager.folderName)) {
       const res = await folderManager.pickFolder();
-      $('btnFolder').textContent = `Escanear (${res.name})`;
-      await scanLinkedFolder(false);
-      return;
-    }
-    if (folderManager.mode === 'android' && !folderManager.folderName) {
-      const res = await folderManager.pickFolder();
-      if (res?.name) $('btnFolder').textContent = `Escanear (${res.name})`;
-      await scanLinkedFolder(false);
-      return;
+      if (res?.name) $('btnFolderLabel').textContent = `Escanear Pasta (${res.name})`;
     }
     await scanLinkedFolder(false);
   } catch (err) {
@@ -741,64 +846,38 @@ $('btnFolder').addEventListener('click', async () => {
   }
 });
 
-// IPS / BPS Patcher
-$('btnPatchGame').addEventListener('click', () => {
-  const g = getFilteredGames()[state.selectedIdx];
-  if (!g) return;
-  $('patchFileInput').click();
-});
-
+$('btnPatchGame').addEventListener('click', () => { if (getFilteredGames()[state.selectedIdx]) $('patchFileInput').click(); });
 $('patchFileInput').addEventListener('change', async (e) => {
   const patchFile = e.target.files[0];
   e.target.value = '';
   const g = getFilteredGames()[state.selectedIdx];
   if (!patchFile || !g) return;
   try {
-    showToast(`Aplicando patch ${patchFile.name}...`, 5000);
+    showToast(`Aplicando patch ${patchFile.name}...`, 4000);
     const romBytes = await db.getRom(g.id);
-    if (!romBytes) throw new Error('ROM base não encontrada.');
     const patchedBytes = await applyPatchFile(romBytes, patchFile);
     const newId = crc32Hex(patchedBytes);
     const patchLabel = patchFile.name.replace(/\.(ips|bps)$/i, '');
-    const newGame = {
-      ...g,
-      id: newId,
-      crc: newId,
-      title: `${g.title} [${patchLabel}]`,
-      filename: `${patchLabel}.sfc`,
-      sizeKB: Math.round(patchedBytes.length / 1024),
-      addedAt: Date.now()
-    };
+    const newGame = { ...g, id: newId, crc: newId, title: `${g.title} [${patchLabel}]`, filename: `${patchLabel}.sfc`, sizeKB: Math.round(patchedBytes.length / 1024), addedAt: Date.now() };
     await db.saveGame(newGame, patchedBytes);
-    if (folderManager.hasFolderSupport() && (folderManager.pcDirHandle || folderManager.folderName)) {
-      try {
-        await folderManager.storeInFolder(new File([patchedBytes], newGame.filename), false);
-      } catch (_) {}
-    }
     state.games = await db.getGames();
     sfx.play('select');
     renderDashboard();
-    showToast(`Patch aplicado! "${newGame.title}" adicionado à biblioteca.`, 3200);
+    showToast(`Patch aplicado! "${newGame.title}" criado.`, 3000);
   } catch (err) {
-    showToast('Erro ao aplicar patch: ' + err.message, 4500);
+    showToast('Erro no patch: ' + err.message, 4000);
   }
 });
 
-// SRAM (.srm) Export & Import
 $('btnExportSram').addEventListener('click', async () => {
   if (!state.activeProfile || !state.playingGame) return;
   await emu.saveSram();
   const sram = await db.getSram(state.activeProfile.id, state.playingGame.id);
-  if (!sram || sram.length === 0) {
-    showToast('Este jogo ainda não possui save (.srm).');
-    return;
-  }
-  const blob = new Blob([sram], { type: 'application/octet-stream' });
+  if (!sram || sram.length === 0) { showToast('Sem save (.srm) ainda.'); return; }
   const a = document.createElement('a');
-  a.href = URL.createObjectURL(blob);
+  a.href = URL.createObjectURL(new Blob([sram], { type: 'application/octet-stream' }));
   a.download = `${state.playingGame.title.replace(/[^a-z0-9_-]/gi, '_')}.srm`;
   a.click();
-  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
   showToast('Save (.srm) exportado!');
 });
 
@@ -807,19 +886,19 @@ $('sramFileInput').addEventListener('change', async (e) => {
   const f = e.target.files[0];
   e.target.value = '';
   if (!f || !state.activeProfile || !state.playingGame) return;
-  const bytes = new Uint8Array(await f.arrayBuffer());
-  await db.saveSram(state.activeProfile.id, state.playingGame.id, bytes);
+  await db.saveSram(state.activeProfile.id, state.playingGame.id, new Uint8Array(await f.arrayBuffer()));
   const romBytes = await db.getRom(state.playingGame.id);
   if (romBytes) {
-    await emu.loadGame(state.activeProfile.id, state.playingGame.id, romBytes, false);
+    await emu.loadGame(state.activeProfile.id, state.playingGame.id, romBytes, false, emu.coreId);
     toggleGuideMenu(false);
-    showToast('Save (.srm) importado e carregado!');
+    showToast('Save (.srm) importado!');
   }
 });
 
-// =========================================================================
-// BOOT
-// =========================================================================
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden && state.screen === 'play' && emu.running) emu.quickSaveAndPersist();
+});
+
 async function boot() {
   state.profiles = await db.getProfiles();
   renderProfiles();
