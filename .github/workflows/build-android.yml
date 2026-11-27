@@ -5,6 +5,9 @@ on:
     branches: [ main ]
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build-apk:
     runs-on: ubuntu-latest
@@ -34,8 +37,19 @@ jobs:
           npm install
           npx cap add android
 
-      - name: Inject GsnesFolderPlugin (Android SAF)
+      - name: Inject GSNES App Icon & GsnesFolderPlugin (Android SAF)
         run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq librsvg2-bin
+          RES="android/app/src/main/res"
+          for spec in "mipmap-mdpi:48" "mipmap-hdpi:72" "mipmap-xhdpi:96" "mipmap-xxhdpi:144" "mipmap-xxxhdpi:192"; do
+            dir="${spec%%:*}"
+            sz="${spec##*:}"
+            mkdir -p "$RES/$dir"
+            rsvg-convert -w "$sz" -h "$sz" icon.svg -o "$RES/$dir/ic_launcher.png"
+            cp "$RES/$dir/ic_launcher.png" "$RES/$dir/ic_launcher_round.png"
+            cp "$RES/$dir/ic_launcher.png" "$RES/$dir/ic_launcher_foreground.png"
+          done
+
           PKG_DIR="android/app/src/main/java/com/gsnes/mobile"
           mkdir -p "$PKG_DIR"
           cp android-plugin/GsnesFolderPlugin.java "$PKG_DIR/GsnesFolderPlugin.java"
@@ -53,7 +67,6 @@ jobs:
               }
           }
           EOF
-          # Add androidx.documentfile dependency for SAF
           sed -i '/dependencies {/a \    implementation "androidx.documentfile:documentfile:1.0.1"' android/app/build.gradle
           npx cap sync android
 
@@ -62,9 +75,19 @@ jobs:
           cd android
           chmod +x gradlew
           ./gradlew assembleDebug
+          cp app/build/outputs/apk/debug/app-debug.apk ../GSNES.apk
 
       - name: Upload GSNES.apk Artifact
         uses: actions/upload-artifact@v4
         with:
           name: GSNES-Android-APK
-          path: android/app/build/outputs/apk/debug/app-debug.apk
+          path: GSNES.apk
+
+      - name: Publish Direct Download in GitHub Releases (latest)
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest
+          name: GSNES Android APK (Latest)
+          body: "Download direto do APK oficial do GSNES para Android (com Pasta Real de Jogos SAF, 5 interfaces selecionáveis, Dual-Core Snes9x 2P e controles customizáveis)."
+          files: GSNES.apk
+          make_latest: true

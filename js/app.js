@@ -1,5 +1,6 @@
-// GSNES Main Application Controller — Phase 4 Complete
-// Profiles | 5 Console Themes | Instant Parallel Covers | Dual SNES Core | 2P Multiplayer | Button Styles & Remapper
+// GSNES Main Application Controller — Phase 5 Complete
+// Profiles w/ Circular Photo Cropper | 5 Console Themes | Wallpaper & Custom Sounds |
+// General vs Per-Game Settings | Orientation Lock | Exit Without Saving | Dual Core 2P
 
 import { db } from './db.js';
 import { parseRomFile, crc32Hex } from './rom.js';
@@ -17,11 +18,11 @@ if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
 const AVATARS = ['🎮', '🍄', '⭐', '🔥', '🦖', '🦊', '👾', '🏆', '💎', '⚡', '🌸', '🐱'];
 
 const THEMES = [
-  { id: 'aurora360', name: 'Aurora 360', short: '360', color: '#22c55e', desc: 'Carrossel 3D Cover Flow estilo Xbox 360 desbloqueado + sons metálicos' },
-  { id: 'switch', name: 'Switch', short: 'SW', color: '#00d4ff', desc: 'Capas quadradas limpas, destaque ciano e cliques rápidos estilo Nintendo' },
-  { id: 'ps5', name: 'PS5', short: 'PS5', color: '#3b82f6', desc: 'Barra superior compacta, arte em tela cheia cinematográfica e sons suaves' },
-  { id: 'steamdeck', name: 'Steam Deck', short: 'SD', color: '#1a9fff', desc: 'Cartões widescreen Big Picture com painel de informações e sons táteis' },
-  { id: 'xboxseries', name: 'Xbox Series', short: 'XSX', color: '#107c10', desc: 'Bloco principal destacado na base + Menu Guia em gaveta lateral esquerda' }
+  { id: 'aurora360', name: 'Aurora 360', short: '360', color: '#22c55e', desc: 'Cover Flow 3D estilo Xbox 360 desbloqueado + sons metálicos' },
+  { id: 'switch', name: 'Switch', short: 'SW', color: '#00d4ff', desc: 'Capas quadradas, moldura ciano pulsante e cliques Nintendo' },
+  { id: 'ps5', name: 'PS5', short: 'PS5', color: '#3b82f6', desc: 'Barra superior compacta, arte em tela cheia e sons suaves' },
+  { id: 'steamdeck', name: 'Steam Deck', short: 'SD', color: '#1a9fff', desc: 'Cartões Big Picture com brilho azul e sons táteis' },
+  { id: 'xboxseries', name: 'Xbox Series', short: 'XSX', color: '#107c10', desc: 'Bloco principal destacado na base + Menu Guia em gaveta lateral' }
 ];
 
 const state = {
@@ -36,13 +37,12 @@ const state = {
   selectedIdx: 0,
   playingGame: null,
   remapMode: 'kb',
+  editingProfileId: null,
+  pendingSoundKey: null,
   wakeLock: null
 };
 
 const $ = (id) => document.getElementById(id);
-const screenProfiles = $('screenProfiles');
-const screenDash = $('screenDash');
-const screenPlay = $('screenPlay');
 const toastEl = $('toast');
 
 let toastTimer = null;
@@ -60,19 +60,49 @@ function formatPlayTime(sec) {
   return h > 0 ? `${h}h ${m}m` : `${m}m`;
 }
 
+function renderAvatarHtml(profile) {
+  if (profile?.photo) return `<img src="${profile.photo}" alt="${profile.name}" />`;
+  return profile?.avatar || '🎮';
+}
+
 function showScreen(name) {
   state.screen = name;
-  screenProfiles.classList.toggle('hidden', name !== 'profiles');
-  screenDash.classList.toggle('hidden', name !== 'dash');
-  screenPlay.classList.toggle('hidden', name !== 'play');
+  $('screenProfiles').classList.toggle('hidden', name !== 'profiles');
+  $('screenDash').classList.toggle('hidden', name !== 'dash');
+  $('screenPlay').classList.toggle('hidden', name !== 'play');
   input.inGame = (name === 'play' && $('guideOverlay').classList.contains('hidden'));
 }
 
+// Clock & Battery Indicator
 function updateClock() {
   $('dashClock').textContent = new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
 }
 updateClock();
 setInterval(updateClock, 15000);
+
+if (navigator.getBattery) {
+  navigator.getBattery().then((b) => {
+    const syncBatt = () => {
+      const pct = Math.round(b.level * 100);
+      const el = $('battChip');
+      el.classList.remove('hidden');
+      el.textContent = `${b.charging ? '⚡' : '🔋'} ${pct}%`;
+    };
+    syncBatt();
+    b.addEventListener('levelchange', syncBatt);
+    b.addEventListener('chargingchange', syncBatt);
+  }).catch(() => {});
+}
+
+// Orientation Lock helper (Android APK & supported mobile browsers)
+async function applyOrientationPreference(mode) {
+  try {
+    if (!screen.orientation) return;
+    if (mode === 'landscape') await screen.orientation.lock('landscape');
+    else if (mode === 'portrait') await screen.orientation.lock('portrait');
+    else if (screen.orientation.unlock) screen.orientation.unlock();
+  } catch (_) {}
+}
 
 async function acquireWakeLock() {
   try {
@@ -87,26 +117,69 @@ function releaseWakeLock() {
 }
 
 // =========================================================================
+// 2-TIER SETTINGS ENGINE (GENERAL DEFAULTS + PER-GAME OVERRIDES)
+// =========================================================================
+function getGeneralSettings() {
+  return state.activeProfile?.settings || {};
+}
+
+function getEffectiveSettings(gameId = null) {
+  const gen = getGeneralSettings();
+  if (!gameId) return gen;
+  const ov = gen.gameOverrides?.[gameId];
+  return ov ? { ...gen, ...ov } : gen;
+}
+
+function hasGameOverride(gameId) {
+  const ov = getGeneralSettings().gameOverrides?.[gameId];
+  return !!(ov && Object.keys(ov).length > 0);
+}
+
+async function patchGeneralSettings(patch) {
+  state.activeProfile.settings = { ...getGeneralSettings(), ...patch };
+  await db.saveProfile(state.activeProfile);
+  applyAllSettings();
+}
+
+async function patchGameSettings(patch) {
+  if (!state.playingGame) return patchGeneralSettings(patch);
+  const gid = state.playingGame.id;
+  const gen = getGeneralSettings();
+  const overrides = { ...(gen.gameOverrides || {}) };
+  overrides[gid] = { ...(overrides[gid] || {}), ...patch };
+  state.activeProfile.settings = { ...gen, gameOverrides: overrides };
+  await db.saveProfile(state.activeProfile);
+  applyAllSettings();
+}
+
+async function resetGameOverride() {
+  if (!state.playingGame) return;
+  const gen = getGeneralSettings();
+  const overrides = { ...(gen.gameOverrides || {}) };
+  delete overrides[state.playingGame.id];
+  state.activeProfile.settings = { ...gen, gameOverrides: overrides };
+  await db.saveProfile(state.activeProfile);
+  applyAllSettings();
+  showToast('Jogo voltou a usar as configurações gerais!');
+}
+
+// =========================================================================
 // EMULATOR & INPUT CONTROLLER
 // =========================================================================
 const emu = new GsnesEmulator($('emuCanvas'), async (secs) => {
   if (!state.activeProfile || !state.playingGame) return;
   const cur = state.userGames[state.playingGame.id] || { playTimeSec: 0 };
-  const next = await db.saveUserGame(state.activeProfile.id, state.playingGame.id, {
+  state.userGames[state.playingGame.id] = await db.saveUserGame(state.activeProfile.id, state.playingGame.id, {
     playTimeSec: (cur.playTimeSec || 0) + secs,
     lastPlayed: Date.now()
   });
-  state.userGames[state.playingGame.id] = next;
 });
 
 const input = new InputController({
   onMaskChange: (port, mask) => emu.setInput(port, mask),
   onNav: (dir) => handleDashNav(dir),
   onGuide: () => toggleGuideMenu(),
-  onRewind: (active) => {
-    emu.rewinding = active;
-    $('btnRewind').classList.toggle('active', active);
-  },
+  onRewind: (active) => { emu.rewinding = active; $('btnRewind').classList.toggle('active', active); },
   onFastForward: (active) => {
     emu.fastForward = active ? 2 : 1;
     $('btnFastFwd').textContent = `${emu.fastForward}x`;
@@ -121,8 +194,95 @@ const input = new InputController({
 });
 
 // =========================================================================
-// SCREEN 1: PROFILES
+// SCREEN 1: PROFILES + INTERACTIVE CIRCULAR PHOTO CROPPER
 // =========================================================================
+const crop = {
+  img: null,
+  zoom: 1,
+  ox: 0,
+  oy: 0,
+  active: false,
+  dragging: false,
+  sx: 0,
+  sy: 0,
+  bx: 0,
+  by: 0
+};
+
+function drawCropPreview() {
+  const cv = $('cropCanvas');
+  const ctx = cv.getContext('2d');
+  ctx.clearRect(0, 0, 256, 256);
+  if (!crop.img) return;
+  const iw = crop.img.naturalWidth || crop.img.width;
+  const ih = crop.img.naturalHeight || crop.img.height;
+  const baseScale = Math.max(256 / iw, 256 / ih);
+  const sc = baseScale * crop.zoom;
+  const dw = iw * sc;
+  const dh = ih * sc;
+  const dx = (256 - dw) / 2 + crop.ox;
+  const dy = (256 - dh) / 2 + crop.oy;
+  ctx.drawImage(crop.img, dx, dy, dw, dh);
+}
+
+const cropStage = $('cropStage');
+cropStage.addEventListener('pointerdown', (e) => {
+  if (!crop.active) return;
+  e.preventDefault();
+  cropStage.setPointerCapture(e.pointerId);
+  crop.dragging = true;
+  crop.sx = e.clientX; crop.sy = e.clientY;
+  crop.bx = crop.ox; crop.by = crop.oy;
+});
+cropStage.addEventListener('pointermove', (e) => {
+  if (!crop.dragging) return;
+  e.preventDefault();
+  crop.ox = crop.bx + (e.clientX - crop.sx) * 1.3;
+  crop.oy = crop.by + (e.clientY - crop.sy) * 1.3;
+  drawCropPreview();
+});
+const stopCropDrag = () => { crop.dragging = false; };
+cropStage.addEventListener('pointerup', stopCropDrag);
+cropStage.addEventListener('pointercancel', stopCropDrag);
+
+$('rngCropZoom').addEventListener('input', (e) => {
+  crop.zoom = parseFloat(e.target.value);
+  drawCropPreview();
+});
+
+$('btnPickAvatarPhoto').addEventListener('click', () => $('avatarPhotoInput').click());
+$('avatarPhotoInput').addEventListener('change', (e) => {
+  const f = e.target.files[0];
+  e.target.value = '';
+  if (!f) return;
+  const reader = new FileReader();
+  reader.onload = () => {
+    const img = new Image();
+    img.onload = () => {
+      crop.img = img;
+      crop.zoom = 1;
+      crop.ox = 0;
+      crop.oy = 0;
+      crop.active = true;
+      $('rngCropZoom').value = '1';
+      $('cropWrap').classList.remove('hidden');
+      $('btnClearAvatarPhoto').classList.remove('hidden');
+      $('avatarPicker').classList.add('hidden');
+      drawCropPreview();
+    };
+    img.src = reader.result;
+  };
+  reader.readAsDataURL(f);
+});
+
+$('btnClearAvatarPhoto').addEventListener('click', () => {
+  crop.img = null;
+  crop.active = false;
+  $('cropWrap').classList.add('hidden');
+  $('btnClearAvatarPhoto').classList.add('hidden');
+  $('avatarPicker').classList.remove('hidden');
+});
+
 function renderProfiles() {
   const grid = $('profileGrid');
   grid.innerHTML = '';
@@ -131,10 +291,15 @@ function renderProfiles() {
     const card = document.createElement('div');
     card.className = 'profile-card';
     card.innerHTML = `
-      <div class="profile-avatar" style="border-color:${p.accent || '#22c55e'}">${p.avatar || '🎮'}</div>
+      <button type="button" class="profile-edit-btn" title="Editar perfil">&#9998;</button>
+      <div class="profile-avatar" style="border-color:${p.accent || '#22c55e'}">${renderAvatarHtml(p)}</div>
       <div class="profile-name">${p.name}</div>
       <div class="profile-meta">Entrar no GSNES</div>
     `;
+    card.querySelector('.profile-edit-btn').addEventListener('click', (e) => {
+      e.stopPropagation();
+      openProfileModal(p);
+    });
     card.addEventListener('click', () => selectProfile(p));
     grid.appendChild(card);
   });
@@ -146,21 +311,45 @@ function renderProfiles() {
     <div class="profile-name">Novo Perfil</div>
     <div class="profile-meta">Saves separados</div>
   `;
-  add.addEventListener('click', openNewProfileModal);
+  add.addEventListener('click', () => openProfileModal(null));
   grid.appendChild(add);
 }
 
 let chosenAvatar = AVATARS[0];
-function openNewProfileModal() {
+function openProfileModal(existing = null) {
   sfx.play('select');
-  $('inpProfileName').value = '';
+  state.editingProfileId = existing ? existing.id : null;
+  $('profileModalTitle').textContent = existing ? 'Editar Perfil' : 'Novo Perfil de Jogador';
+  $('inpProfileName').value = existing ? existing.name : '';
+  $('btnDeleteProfile').classList.toggle('hidden', !existing || state.profiles.length <= 1);
+
+  chosenAvatar = existing?.avatar || AVATARS[0];
+  crop.img = null;
+  crop.active = false;
+
+  if (existing?.photo) {
+    const img = new Image();
+    img.onload = () => {
+      crop.img = img; crop.zoom = 1; crop.ox = 0; crop.oy = 0; crop.active = true;
+      $('rngCropZoom').value = '1';
+      $('cropWrap').classList.remove('hidden');
+      $('btnClearAvatarPhoto').classList.remove('hidden');
+      $('avatarPicker').classList.add('hidden');
+      drawCropPreview();
+    };
+    img.src = existing.photo;
+  } else {
+    $('cropWrap').classList.add('hidden');
+    $('btnClearAvatarPhoto').classList.add('hidden');
+    $('avatarPicker').classList.remove('hidden');
+  }
+
   const picker = $('avatarPicker');
   picker.innerHTML = '';
-  chosenAvatar = AVATARS[0];
-  AVATARS.forEach((av, idx) => {
+  AVATARS.forEach((av) => {
     const b = document.createElement('button');
     b.type = 'button';
-    b.className = 'avatar-opt' + (idx === 0 ? ' selected' : '');
+    b.className = 'avatar-opt' + (av === chosenAvatar ? ' selected' : '');
     b.textContent = av;
     b.addEventListener('click', () => {
       chosenAvatar = av;
@@ -170,36 +359,62 @@ function openNewProfileModal() {
     });
     picker.appendChild(b);
   });
+
   $('modalProfile').classList.remove('hidden');
   setTimeout(() => $('inpProfileName').focus(), 50);
 }
 
 $('btnCancelProfile').addEventListener('click', () => { sfx.play('back'); $('modalProfile').classList.add('hidden'); });
+$('btnDeleteProfile').addEventListener('click', async () => {
+  if (!state.editingProfileId || state.profiles.length <= 1) return;
+  if (!confirm('Excluir este perfil?')) return;
+  await db.deleteProfile(state.editingProfileId);
+  state.profiles = await db.getProfiles();
+  $('modalProfile').classList.add('hidden');
+  sfx.play('back');
+  renderProfiles();
+});
+
 $('btnSaveProfile').addEventListener('click', async () => {
   const name = $('inpProfileName').value.trim();
   if (!name) return;
-  const p = {
-    id: 'p_' + Date.now(),
-    name,
-    avatar: chosenAvatar,
-    accent: '#22c55e',
-    createdAt: Date.now(),
-    settings: {
-      theme: 'aurora360',
-      btnStyle: 'nintendo',
-      core: 'snes9x2010',
-      filter: 'sharp',
-      aspect: '4:3',
-      autoRun: false,
-      comboBtn: true,
-      uiSounds: true,
-      muted: false,
-      kbMap: { ...DEFAULT_KB_MAP },
-      gpMap: { ...DEFAULT_GP_MAP },
-      touchLayouts: {}
+  const photo = crop.active ? $('cropCanvas').toDataURL('image/jpeg', 0.84) : null;
+
+  if (state.editingProfileId) {
+    const existing = state.profiles.find((x) => x.id === state.editingProfileId);
+    if (existing) {
+      await db.saveProfile({ ...existing, name, avatar: chosenAvatar, photo });
     }
-  };
-  await db.saveProfile(p);
+  } else {
+    await db.saveProfile({
+      id: 'p_' + Date.now(),
+      name,
+      avatar: chosenAvatar,
+      photo,
+      accent: '#22c55e',
+      createdAt: Date.now(),
+      settings: {
+        theme: 'aurora360',
+        btnStyle: 'nintendo',
+        core: 'snes9x2010',
+        filter: 'sharp',
+        aspect: '4:3',
+        orientation: 'auto',
+        bgMode: 'theme',
+        wallpaper: null,
+        customSounds: {},
+        autoRun: false,
+        comboBtn: true,
+        uiSounds: true,
+        muted: false,
+        kbMap: { ...DEFAULT_KB_MAP },
+        gpMap: { ...DEFAULT_GP_MAP },
+        touchLayouts: {},
+        gameOverrides: {}
+      }
+    });
+  }
+
   state.profiles = await db.getProfiles();
   $('modalProfile').classList.add('hidden');
   sfx.play('boot');
@@ -209,9 +424,9 @@ $('btnSaveProfile').addEventListener('click', async () => {
 async function selectProfile(profile) {
   sfx.play('boot');
   state.activeProfile = profile;
-  $('dashUserAv').textContent = profile.avatar || '🎮';
+  $('dashUserAv').innerHTML = renderAvatarHtml(profile);
   $('dashUserName').textContent = profile.name;
-  applyProfileSettings();
+  applyAllSettings();
 
   state.games = await db.getGames();
   state.userGames = await db.getUserGames(profile.id);
@@ -222,9 +437,7 @@ async function selectProfile(profile) {
   if (folderManager.hasFolderSupport()) {
     $('btnFolder').classList.remove('hidden');
     $('btnFolderLabel').textContent = folderManager.folderName ? `Escanear Pasta (${folderManager.folderName})` : 'Vincular Pasta de Jogos';
-    if (folderManager.mode === 'android' && folderManager.folderName) {
-      scanLinkedFolder(true);
-    }
+    if (folderManager.mode === 'android' && folderManager.folderName) scanLinkedFolder(true);
   }
   runParallelCoverSync();
 }
@@ -233,64 +446,88 @@ function getOrientKey() {
   return window.innerWidth > window.innerHeight ? 'landscape' : 'portrait';
 }
 
-function applyProfileSettings() {
-  const s = state.activeProfile?.settings || {};
-  const themeId = s.theme || 'aurora360';
+function applyAllSettings() {
+  const gen = getGeneralSettings();
+  const eff = getEffectiveSettings(state.playingGame?.id);
+
+  // Theme & Background Mode
+  const themeId = gen.theme || 'aurora360';
   const themeObj = THEMES.find((t) => t.id === themeId) || THEMES[0];
   document.body.dataset.theme = themeId;
+  document.body.dataset.bgMode = gen.bgMode || 'theme';
   sfx.theme = themeId;
+  sfx.enabled = gen.uiSounds !== false;
+  sfx.setCustomClips(gen.customSounds || {});
   $('lblCurrentTheme').textContent = themeObj.name;
   $('btnGuideTheme').textContent = themeObj.name;
 
-  const btnStyle = s.btnStyle || 'nintendo';
+  // Orientation lock
+  applyOrientationPreference(gen.orientation || 'auto');
+
+  // Button Style & Mappings
+  const btnStyle = gen.btnStyle || 'nintendo';
   const styleObj = BUTTON_STYLES[btnStyle] || BUTTON_STYLES.nintendo;
   input.applyButtonStyle(btnStyle);
-  input.setMappings(s.kbMap, s.gpMap);
+  input.setMappings(gen.kbMap, gen.gpMap);
   $('lblCurrentBtnStyle').textContent = styleObj.label;
   $('btnGuideControls').textContent = styleObj.label;
 
-  sfx.enabled = s.uiSounds !== false;
-  emu.setFilter(s.filter || 'sharp');
-  emu.setAspect(s.aspect || '4:3');
-  emu.setMuted(!!s.muted);
-  input.autoRun = !!s.autoRun;
+  // Effective (Per-Game or General) video/audio/control settings
+  emu.setFilter(eff.filter || 'sharp');
+  emu.setAspect(eff.aspect || '4:3');
+  emu.setMuted(!!eff.muted);
+  input.autoRun = !!eff.autoRun;
 
   const cv = $('emuCanvas');
-  cv.classList.toggle('aspect-wide', s.aspect === 'wide');
-  cv.classList.toggle('aspect-full', s.aspect === 'full');
-  cv.classList.toggle('filter-smooth', s.filter === 'smooth');
-  $('crtOverlay').classList.toggle('active', s.filter === 'crt');
-  $('btnComboYB').classList.toggle('hidden', s.comboBtn === false);
+  cv.classList.toggle('aspect-wide', eff.aspect === 'wide');
+  cv.classList.toggle('aspect-full', eff.aspect === 'full');
+  cv.classList.toggle('filter-smooth', eff.filter === 'smooth');
+  $('crtOverlay').classList.toggle('active', eff.filter === 'crt');
+  $('btnComboYB').classList.toggle('hidden', eff.comboBtn === false);
 
-  const lay = s.touchLayouts?.[getOrientKey()];
+  const lay = gen.touchLayouts?.[getOrientKey()];
   input.applyTouchLayout(lay);
   $('rngScale').value = String(lay?.scale ?? 1);
   $('rngOpacity').value = String(lay?.opacity ?? 0.85);
 
-  const activeCore = state.playingGame?.core || s.core || 'snes9x2010';
+  // Sync General Settings Modal buttons
+  document.querySelectorAll('#genCore .seg-btn').forEach((b) => b.classList.toggle('active', b.dataset.val === (gen.core || 'snes9x2010')));
+  document.querySelectorAll('#genFilter .seg-btn').forEach((b) => b.classList.toggle('active', b.dataset.val === (gen.filter || 'sharp')));
+  document.querySelectorAll('#genAspect .seg-btn').forEach((b) => b.classList.toggle('active', b.dataset.val === (gen.aspect || '4:3')));
+  document.querySelectorAll('#genOrient .seg-btn').forEach((b) => b.classList.toggle('active', b.dataset.val === (gen.orientation || 'auto')));
+  document.querySelectorAll('#genBgMode .seg-btn').forEach((b) => b.classList.toggle('active', b.dataset.val === (gen.bgMode || 'theme')));
+  $('btnToggleUiSfx').textContent = gen.uiSounds === false ? 'OFF' : 'ON';
+  $('btnToggleUiSfx').classList.toggle('active', gen.uiSounds !== false);
+
+  // Sync Per-Game Guide Menu buttons
+  const activeCore = eff.core || 'snes9x2010';
   document.querySelectorAll('#segCore .seg-btn').forEach((b) => b.classList.toggle('active', b.dataset.val === activeCore));
-  document.querySelectorAll('#segFilter .seg-btn').forEach((b) => b.classList.toggle('active', b.dataset.val === (s.filter || 'sharp')));
-  document.querySelectorAll('#segAspect .seg-btn').forEach((b) => b.classList.toggle('active', b.dataset.val === (s.aspect || '4:3')));
+  document.querySelectorAll('#segFilter .seg-btn').forEach((b) => b.classList.toggle('active', b.dataset.val === (eff.filter || 'sharp')));
+  document.querySelectorAll('#segAspect .seg-btn').forEach((b) => b.classList.toggle('active', b.dataset.val === (eff.aspect || '4:3')));
   document.querySelectorAll('#segBtnStyle .seg-btn').forEach((b) => b.classList.toggle('active', b.dataset.val === btnStyle));
-  $('btnAutoRun').textContent = s.autoRun ? 'ON' : 'OFF';
-  $('btnAutoRun').classList.toggle('active', !!s.autoRun);
-  $('btnComboToggle').textContent = s.comboBtn === false ? 'OFF' : 'ON';
-  $('btnComboToggle').classList.toggle('active', s.comboBtn !== false);
-  $('btnMuteGame').textContent = s.muted ? 'OFF' : 'ON';
-  $('btnMuteGame').classList.toggle('active', !s.muted);
+  $('btnAutoRun').textContent = eff.autoRun ? 'ON' : 'OFF';
+  $('btnAutoRun').classList.toggle('active', !!eff.autoRun);
+  $('btnComboToggle').textContent = eff.comboBtn === false ? 'OFF' : 'ON';
+  $('btnComboToggle').classList.toggle('active', eff.comboBtn !== false);
+  $('btnMuteGame').textContent = eff.muted ? 'OFF' : 'ON';
+  $('btnMuteGame').classList.toggle('active', !eff.muted);
+
+  if (state.playingGame) {
+    $('overrideBanner').classList.toggle('hidden', !hasGameOverride(state.playingGame.id));
+  }
+
+  // Update dashboard backdrop immediately if wallpaper mode changed
+  if (state.screen === 'dash') {
+    const cur = getFilteredGames()[state.selectedIdx];
+    updateSelectedBackdrop(cur);
+  }
 }
 
 window.addEventListener('resize', () => {
   if (state.activeProfile) {
-    input.applyTouchLayout(state.activeProfile.settings?.touchLayouts?.[getOrientKey()]);
+    input.applyTouchLayout(getGeneralSettings().touchLayouts?.[getOrientKey()]);
   }
 });
-
-async function patchSettings(patch) {
-  state.activeProfile.settings = { ...state.activeProfile.settings, ...patch };
-  await db.saveProfile(state.activeProfile);
-  applyProfileSettings();
-}
 
 // =========================================================================
 // FAST PARALLEL BACKGROUND COVER SYNC
@@ -308,7 +545,6 @@ async function runParallelCoverSync() {
       const idx = state.games.findIndex((x) => x.id === game.id);
       if (idx >= 0) state.games[idx] = merged;
       if (state.screen === 'dash') {
-        // Update tile artwork live without jarring scroll reset
         const tile = document.querySelector(`.game-tile[data-id="${game.id}"] .tile-art`);
         if (tile && merged.boxart) {
           const favHtml = state.userGames[game.id]?.favorite ? '<span class="tile-fav">&#9733;</span>' : '';
@@ -324,7 +560,7 @@ async function runParallelCoverSync() {
 }
 
 // =========================================================================
-// SCREEN 2: MULTI-THEME DASHBOARD & ACTIONS MENU
+// SCREEN 2: MULTI-THEME DASHBOARD
 // =========================================================================
 function getFilteredGames() {
   let list = [...state.games];
@@ -332,11 +568,8 @@ function getFilteredGames() {
     const q = state.search.toLowerCase();
     list = list.filter((g) => (g.title || '').toLowerCase().includes(q) || (g.genre || '').toLowerCase().includes(q));
   }
-  if (state.filter === 'fav') {
-    list = list.filter((g) => state.userGames[g.id]?.favorite);
-  } else if (state.filter === 'recent') {
-    list = list.filter((g) => (state.userGames[g.id]?.lastPlayed || 0) > 0);
-  }
+  if (state.filter === 'fav') list = list.filter((g) => state.userGames[g.id]?.favorite);
+  else if (state.filter === 'recent') list = list.filter((g) => (state.userGames[g.id]?.lastPlayed || 0) > 0);
 
   if (state.sort === 'recent' || state.filter === 'recent') {
     list.sort((a, b) => (state.userGames[b.id]?.lastPlayed || 0) - (state.userGames[a.id]?.lastPlayed || 0));
@@ -346,6 +579,16 @@ function getFilteredGames() {
     list.sort((a, b) => (a.title || '').localeCompare(b.title || ''));
   }
   return list;
+}
+
+function updateSelectedBackdrop(game) {
+  const gen = getGeneralSettings();
+  if (gen.bgMode === 'wallpaper' && gen.wallpaper) {
+    $('dashBackdrop').style.backgroundImage = `url("${gen.wallpaper}")`;
+    return;
+  }
+  const bg = game ? (game.snap || game.boxart) : null;
+  $('dashBackdrop').style.backgroundImage = bg ? `url("${bg}")` : '';
 }
 
 function renderDashboard() {
@@ -358,7 +601,7 @@ function renderDashboard() {
   if (games.length === 0) {
     empty.classList.remove('hidden');
     dock.classList.add('hidden');
-    $('dashBackdrop').style.backgroundImage = '';
+    updateSelectedBackdrop(null);
     return;
   }
 
@@ -408,9 +651,10 @@ function selectGameIndex(idx, playSound = true) {
 function updateSelectedDetails(game) {
   if (!game) return;
   const ug = state.userGames[game.id] || {};
+  const eff = getEffectiveSettings(game.id);
   $('detTitle').textContent = game.title;
   $('detSummary').textContent = game.summary || '';
-  const coreLabel = (game.core || state.activeProfile?.settings?.core) === 'snes9x163' ? '1.63 HD' : 'Leve';
+  const coreLabel = eff.core === 'snes9x163' ? '1.63 HD' : 'Leve';
   $('detChips').innerHTML = `
     <span class="chip">${game.year || 'SNES'}</span>
     <span class="chip">${game.developer || 'Nintendo'}</span>
@@ -418,9 +662,8 @@ function updateSelectedDetails(game) {
     <span class="chip">${coreLabel}</span>
     <span class="chip">${formatPlayTime(ug.playTimeSec)}</span>
   `;
-  $('btnFavGame').innerHTML = ug.favorite ? '&#9733; Favorito' : '&#9734; Favorito';
-  const bg = game.snap || game.boxart;
-  $('dashBackdrop').style.backgroundImage = bg ? `url("${bg}")` : '';
+  $('btnFavGame').innerHTML = ug.favorite ? '&#9733;' : '&#9734;';
+  updateSelectedBackdrop(game);
 }
 
 function handleDashNav(dir) {
@@ -437,8 +680,9 @@ function handleDashNav(dir) {
   }
 }
 
-// Actions Menu Modal (keeps mobile header 100% clean!)
-function openActionsMenu() {
+// Actions Menu & General Settings Modals
+$('btnQuickAdd').addEventListener('click', () => $('romFileInput').click());
+$('btnOpenMenu').addEventListener('click', () => {
   sfx.play('select');
   const totalSec = Object.values(state.userGames).reduce((acc, u) => acc + (u.playTimeSec || 0), 0);
   const favCount = Object.values(state.userGames).filter((u) => u.favorite).length;
@@ -446,17 +690,63 @@ function openActionsMenu() {
   $('statFavs').textContent = String(favCount);
   $('statHours').textContent = formatPlayTime(totalSec);
   $('modalMenu').classList.remove('hidden');
-}
-
-$('btnOpenMenu').addEventListener('click', openActionsMenu);
+});
 $('btnCloseMenu').addEventListener('click', () => { sfx.play('back'); $('modalMenu').classList.add('hidden'); });
 
-$('inpSearch').addEventListener('input', (e) => {
-  state.search = e.target.value.trim();
-  state.selectedIdx = 0;
-  renderDashboard();
+$('btnOpenGeneral').addEventListener('click', () => {
+  $('modalMenu').classList.add('hidden');
+  sfx.play('select');
+  applyAllSettings();
+  $('modalGeneral').classList.remove('hidden');
+});
+$('btnCloseGeneral').addEventListener('click', () => { sfx.play('back'); $('modalGeneral').classList.add('hidden'); });
+
+// General Settings Controls
+document.querySelectorAll('#genCore .seg-btn').forEach((b) => b.addEventListener('click', () => { sfx.play('move'); patchGeneralSettings({ core: b.dataset.val }); }));
+document.querySelectorAll('#genFilter .seg-btn').forEach((b) => b.addEventListener('click', () => { sfx.play('move'); patchGeneralSettings({ filter: b.dataset.val }); }));
+document.querySelectorAll('#genAspect .seg-btn').forEach((b) => b.addEventListener('click', () => { sfx.play('move'); patchGeneralSettings({ aspect: b.dataset.val }); }));
+document.querySelectorAll('#genOrient .seg-btn').forEach((b) => b.addEventListener('click', () => { sfx.play('move'); patchGeneralSettings({ orientation: b.dataset.val }); showToast('Orientação padrão atualizada!'); }));
+document.querySelectorAll('#genBgMode .seg-btn').forEach((b) => b.addEventListener('click', () => { sfx.play('move'); patchGeneralSettings({ bgMode: b.dataset.val }); }));
+
+$('btnPickWallpaper').addEventListener('click', () => $('wallpaperFileInput').click());
+$('wallpaperFileInput').addEventListener('change', (e) => {
+  const f = e.target.files[0];
+  e.target.value = '';
+  if (!f) return;
+  const fr = new FileReader();
+  fr.onload = async () => {
+    await patchGeneralSettings({ wallpaper: fr.result, bgMode: 'wallpaper' });
+    showToast('Wallpaper personalizado salvo!');
+  };
+  fr.readAsDataURL(f);
+});
+$('btnClearWallpaper').addEventListener('click', () => {
+  patchGeneralSettings({ wallpaper: null, bgMode: 'theme' });
+  showToast('Wallpaper removido.');
 });
 
+$('btnToggleUiSfx').addEventListener('click', () => patchGeneralSettings({ uiSounds: getGeneralSettings().uiSounds === false }));
+$('btnCustomSfxMove').addEventListener('click', () => { state.pendingSoundKey = 'move'; $('soundFileInput').click(); });
+$('btnCustomSfxSelect').addEventListener('click', () => { state.pendingSoundKey = 'select'; $('soundFileInput').click(); });
+$('soundFileInput').addEventListener('change', (e) => {
+  const f = e.target.files[0];
+  e.target.value = '';
+  if (!f || !state.pendingSoundKey) return;
+  const fr = new FileReader();
+  fr.onload = async () => {
+    const clips = { ...(getGeneralSettings().customSounds || {}), [state.pendingSoundKey]: fr.result };
+    await patchGeneralSettings({ customSounds: clips });
+    sfx.play(state.pendingSoundKey);
+    showToast(`Som "${state.pendingSoundKey}" personalizado salvo!`);
+  };
+  fr.readAsDataURL(f);
+});
+$('btnResetSfx').addEventListener('click', async () => {
+  await patchGeneralSettings({ customSounds: {} });
+  showToast('Sons originais do sintetizador restaurados.');
+});
+
+$('inpSearch').addEventListener('input', (e) => { state.search = e.target.value.trim(); state.selectedIdx = 0; renderDashboard(); });
 document.querySelectorAll('#segSort .seg-btn').forEach((b) => {
   b.addEventListener('click', () => {
     sfx.play('move');
@@ -478,27 +768,24 @@ document.querySelectorAll('.ftab').forEach((btn) => {
 
 $('btnSwitchUser').addEventListener('click', () => { sfx.play('back'); showScreen('profiles'); });
 
-// Theme Picker Modal
+// Theme Picker
 function openThemeModal() {
   $('modalMenu').classList.add('hidden');
   sfx.play('select');
-  const cur = state.activeProfile?.settings?.theme || 'aurora360';
+  const cur = getGeneralSettings().theme || 'aurora360';
   const grid = $('themeGrid');
   grid.innerHTML = '';
   THEMES.forEach((t) => {
     const btn = document.createElement('button');
     btn.type = 'button';
     btn.className = 'theme-opt' + (t.id === cur ? ' selected' : '');
-    btn.innerHTML = `
-      <div class="theme-swatch" style="background:${t.color}">${t.short}</div>
-      <div class="theme-meta"><strong>${t.name}</strong><small>${t.desc}</small></div>
-    `;
+    btn.innerHTML = `<div class="theme-swatch" style="background:${t.color}">${t.short}</div><div class="theme-meta"><strong>${t.name}</strong><small>${t.desc}</small></div>`;
     btn.addEventListener('click', async () => {
-      await patchSettings({ theme: t.id });
+      await patchGeneralSettings({ theme: t.id });
       sfx.play('boot');
       grid.querySelectorAll('.theme-opt').forEach((x) => x.classList.remove('selected'));
       btn.classList.add('selected');
-      showToast(`Interface alterada para ${t.name}!`);
+      showToast(`Interface: ${t.name}!`);
     });
     grid.appendChild(btn);
   });
@@ -509,13 +796,12 @@ $('btnOpenTheme').addEventListener('click', openThemeModal);
 $('btnGuideTheme').addEventListener('click', openThemeModal);
 $('btnCloseTheme').addEventListener('click', () => { sfx.play('back'); $('modalTheme').classList.add('hidden'); });
 
-// Controls & Button Style Remapper Modal
+// Controls & Button Style Remapper
 function renderRemapList() {
   const list = $('remapList');
   list.innerHTML = '';
   const isKb = state.remapMode === 'kb';
   const curMap = isKb ? input.kbMap : input.gpMap;
-
   BTN_META.forEach((item) => {
     const row = document.createElement('div');
     row.className = 'remap-item';
@@ -530,13 +816,8 @@ function renderRemapList() {
       const captured = await input.captureNextInput(state.remapMode);
       keyBtn.classList.remove('listening');
       if (captured !== null && captured !== undefined) {
-        if (isKb) {
-          const next = { ...input.kbMap, [item.bit]: captured };
-          await patchSettings({ kbMap: next });
-        } else {
-          const next = { ...input.gpMap, [item.bit]: captured };
-          await patchSettings({ gpMap: next });
-        }
+        if (isKb) await patchGeneralSettings({ kbMap: { ...input.kbMap, [item.bit]: captured } });
+        else await patchGeneralSettings({ gpMap: { ...input.gpMap, [item.bit]: captured } });
         sfx.play('select');
       }
       renderRemapList();
@@ -554,17 +835,13 @@ function openControlsModal() {
 
 $('btnOpenControls').addEventListener('click', openControlsModal);
 $('btnGuideControls').addEventListener('click', openControlsModal);
-$('btnCloseControls').addEventListener('click', () => {
-  input.cancelCapture();
-  sfx.play('back');
-  $('modalControls').classList.add('hidden');
-});
+$('btnCloseControls').addEventListener('click', () => { input.cancelCapture(); sfx.play('back'); $('modalControls').classList.add('hidden'); });
 
 document.querySelectorAll('#segBtnStyle .seg-btn').forEach((b) => {
   b.addEventListener('click', async () => {
     sfx.play('move');
-    await patchSettings({ btnStyle: b.dataset.val });
-    showToast(`Botões alterados para ${BUTTON_STYLES[b.dataset.val].label}!`);
+    await patchGeneralSettings({ btnStyle: b.dataset.val });
+    showToast(`Botões: ${BUTTON_STYLES[b.dataset.val].label}!`);
   });
 });
 
@@ -579,12 +856,12 @@ document.querySelectorAll('#segRemapMode .seg-btn').forEach((b) => {
 });
 
 $('btnResetMap').addEventListener('click', async () => {
-  await patchSettings({ kbMap: { ...DEFAULT_KB_MAP }, gpMap: { ...DEFAULT_GP_MAP } });
+  await patchGeneralSettings({ kbMap: { ...DEFAULT_KB_MAP }, gpMap: { ...DEFAULT_GP_MAP } });
   renderRemapList();
   showToast('Mapeamento padrão restaurado.');
 });
 
-// Instant ROM Importer + Parallel Background Covers
+// ROM Importer + Custom Cover
 async function importRomFiles(files, copyToFolder = false) {
   if (!files || files.length === 0) return;
   let added = 0;
@@ -608,7 +885,7 @@ async function importRomFiles(files, copyToFolder = false) {
     state.filter = 'all';
     document.querySelectorAll('.ftab').forEach((b) => b.classList.toggle('active', b.dataset.filter === 'all'));
     renderDashboard();
-    showToast(`${added} jogo(s) adicionados! Baixando capas em paralelo...`, 2600);
+    showToast(`${added} jogo(s) adicionados! Baixando capas em paralelo...`, 2400);
     runParallelCoverSync();
   }
 }
@@ -617,25 +894,20 @@ $('btnAddRom').addEventListener('click', () => { $('modalMenu').classList.add('h
 $('btnEmptyAdd').addEventListener('click', () => $('romFileInput').click());
 $('romFileInput').addEventListener('change', (e) => { importRomFiles(e.target.files, true); e.target.value = ''; });
 
-// Custom Cover Picker from Gallery
-$('btnCustomCover').addEventListener('click', () => {
-  if (getFilteredGames()[state.selectedIdx]) $('coverFileInput').click();
-});
+$('btnCustomCover').addEventListener('click', () => { if (getFilteredGames()[state.selectedIdx]) $('coverFileInput').click(); });
 $('coverFileInput').addEventListener('change', async (e) => {
   const f = e.target.files[0];
   e.target.value = '';
   const g = getFilteredGames()[state.selectedIdx];
   if (!f || !g) return;
-  const dataUrl = await new Promise((resolve) => {
-    const fr = new FileReader();
-    fr.onloadend = () => resolve(fr.result);
-    fr.readAsDataURL(f);
-  });
-  const updated = { ...g, boxart: dataUrl };
-  await db.saveGame(updated, null);
-  state.games = await db.getGames();
-  renderDashboard();
-  showToast('Capa personalizada salva!');
+  const fr = new FileReader();
+  fr.onload = async () => {
+    await db.saveGame({ ...g, boxart: fr.result }, null);
+    state.games = await db.getGames();
+    renderDashboard();
+    showToast('Capa personalizada salva!');
+  };
+  fr.readAsDataURL(f);
 });
 
 $('btnPlayGame').addEventListener('click', () => { const g = getFilteredGames()[state.selectedIdx]; if (g) launchGame(g); });
@@ -658,19 +930,20 @@ $('btnDelGame').addEventListener('click', async () => {
 });
 
 // =========================================================================
-// SCREEN 3: DUAL-CORE PLAYER + GUIDE MENU + TOUCH EDITOR
+// SCREEN 3: DUAL-CORE PLAYER + PER-GAME GUIDE MENU + SAFE EXIT
 // =========================================================================
 async function launchGame(game, forcedCore = null) {
   sfx.play('select');
-  const coreId = forcedCore || game.core || state.activeProfile?.settings?.core || 'snes9x2010';
-  showToast(`Carregando ${game.title} (${coreId === 'snes9x163' ? 'Snes9x 1.63 HD' : 'Snes9x Leve'})...`, 3500);
+  const eff = getEffectiveSettings(game.id);
+  const coreId = forcedCore || eff.core || 'snes9x2010';
+  showToast(`Carregando ${game.title} (${coreId === 'snes9x163' ? '1.63 HD' : 'Snes9x Leve'})...`, 3200);
   try {
     const romBytes = await db.getRom(game.id);
     if (!romBytes) throw new Error('ROM não encontrada no armazenamento local.');
     state.playingGame = game;
     $('guideGameTitle').textContent = game.title;
     showScreen('play');
-    applyProfileSettings();
+    applyAllSettings();
 
     const isTouch = 'ontouchstart' in window || navigator.maxTouchPoints > 0;
     $('touchOverlay').classList.toggle('hidden-touch', !isTouch);
@@ -688,7 +961,6 @@ async function renderStatesGrid() {
   const grid = $('statesGrid');
   grid.innerHTML = '';
   const states = await db.getStates(state.activeProfile.id, state.playingGame.id);
-
   for (let slot = 1; slot <= 6; slot++) {
     const st = states[slot];
     const card = document.createElement('div');
@@ -725,7 +997,7 @@ function toggleGuideMenu(forceOpen = null) {
     emu.setPaused(true);
     input.inGame = false;
     overlay.classList.remove('hidden');
-    applyProfileSettings();
+    applyAllSettings();
     renderStatesGrid();
   } else {
     sfx.play('back');
@@ -738,6 +1010,7 @@ function toggleGuideMenu(forceOpen = null) {
 $('btnGuide').addEventListener('click', () => toggleGuideMenu(true));
 $('btnGuideClose').addEventListener('click', () => toggleGuideMenu(false));
 $('btnToggleTouch').addEventListener('click', () => $('touchOverlay').classList.toggle('hidden-touch'));
+$('btnResetGameOverride').addEventListener('click', resetGameOverride);
 
 $('btnRewind').addEventListener('pointerdown', (e) => { e.preventDefault(); emu.rewinding = true; $('btnRewind').classList.add('active'); });
 const stopRew = () => { emu.rewinding = false; $('btnRewind').classList.remove('active'); };
@@ -750,30 +1023,28 @@ $('btnFastFwd').addEventListener('click', () => {
   $('btnFastFwd').classList.toggle('active', emu.fastForward > 1);
 });
 
-// Dual Core Switcher (saves per-game preference & reloads with SRAM intact!)
+// Per-Game Settings inside Guide Menu
 document.querySelectorAll('#segCore .seg-btn').forEach((b) => {
   b.addEventListener('click', async () => {
     const newCore = b.dataset.val;
     if (!state.playingGame || emu.coreId === newCore) return;
     sfx.play('select');
     await emu.saveSram();
-    const updated = { ...state.playingGame, core: newCore };
-    await db.saveGame(updated, null);
-    state.playingGame = updated;
-    const idx = state.games.findIndex((x) => x.id === updated.id);
-    if (idx >= 0) state.games[idx] = updated;
+    await patchGameSettings({ core: newCore });
     $('guideOverlay').classList.add('hidden');
-    await launchGame(updated, newCore);
+    await launchGame(state.playingGame, newCore);
   });
 });
 
-document.querySelectorAll('#segFilter .seg-btn').forEach((b) => b.addEventListener('click', () => { sfx.play('move'); patchSettings({ filter: b.dataset.val }); }));
-document.querySelectorAll('#segAspect .seg-btn').forEach((b) => b.addEventListener('click', () => { sfx.play('move'); patchSettings({ aspect: b.dataset.val }); }));
-$('btnAutoRun').addEventListener('click', () => { sfx.play('move'); patchSettings({ autoRun: !state.activeProfile.settings.autoRun }); });
-$('btnComboToggle').addEventListener('click', () => { sfx.play('move'); patchSettings({ comboBtn: state.activeProfile.settings.comboBtn === false }); });
-$('btnMuteGame').addEventListener('click', () => patchSettings({ muted: !state.activeProfile.settings.muted }));
+document.querySelectorAll('#segFilter .seg-btn').forEach((b) => b.addEventListener('click', () => { sfx.play('move'); patchGameSettings({ filter: b.dataset.val }); }));
+document.querySelectorAll('#segAspect .seg-btn').forEach((b) => b.addEventListener('click', () => { sfx.play('move'); patchGameSettings({ aspect: b.dataset.val }); }));
+$('btnAutoRun').addEventListener('click', () => { sfx.play('move'); patchGameSettings({ autoRun: !getEffectiveSettings(state.playingGame?.id).autoRun }); });
+$('btnComboToggle').addEventListener('click', () => { sfx.play('move'); patchGameSettings({ comboBtn: getEffectiveSettings(state.playingGame?.id).comboBtn === false }); });
+$('btnMuteGame').addEventListener('click', () => patchGameSettings({ muted: !getEffectiveSettings(state.playingGame?.id).muted }));
 
 $('btnResetGame').addEventListener('click', () => { emu.reset(); toggleGuideMenu(false); showToast('Jogo reiniciado.'); });
+
+// Exit WITH Quick Resume Save
 $('btnExitGame').addEventListener('click', async () => {
   showToast('Salvando Quick Resume...', 1800);
   await emu.quickSaveAndPersist();
@@ -785,11 +1056,31 @@ $('btnExitGame').addEventListener('click', async () => {
   renderDashboard();
 });
 
+// Exit WITHOUT Saving (with Confirmation Modal to prevent miss-clicks!)
+$('btnExitNoSave').addEventListener('click', () => {
+  sfx.play('back');
+  $('modalConfirmExit').classList.remove('hidden');
+});
+$('btnCancelExitNoSave').addEventListener('click', () => {
+  sfx.play('back');
+  $('modalConfirmExit').classList.add('hidden');
+});
+$('btnConfirmExitNoSave').addEventListener('click', () => {
+  $('modalConfirmExit').classList.add('hidden');
+  emu.stop();
+  releaseWakeLock();
+  $('guideOverlay').classList.add('hidden');
+  state.playingGame = null;
+  showScreen('dash');
+  renderDashboard();
+  showToast('Saiu do jogo sem salvar.');
+});
+
 // Touch Layout Editor
 function saveCurrentTouchLayout() {
   const key = getOrientKey();
   const layout = input.readTouchLayout(parseFloat($('rngScale').value), parseFloat($('rngOpacity').value));
-  patchSettings({ touchLayouts: { ...(state.activeProfile.settings.touchLayouts || {}), [key]: layout } });
+  patchGeneralSettings({ touchLayouts: { ...(getGeneralSettings().touchLayouts || {}), [key]: layout } });
 }
 input.initLayoutEditor(saveCurrentTouchLayout);
 
@@ -804,9 +1095,9 @@ $('btnEditLayout').addEventListener('click', () => {
 $('rngScale').addEventListener('input', saveCurrentTouchLayout);
 $('rngOpacity').addEventListener('input', saveCurrentTouchLayout);
 $('btnResetLayout').addEventListener('click', () => {
-  const layouts = { ...(state.activeProfile.settings.touchLayouts || {}) };
+  const layouts = { ...(getGeneralSettings().touchLayouts || {}) };
   delete layouts[getOrientKey()];
-  patchSettings({ touchLayouts: layouts });
+  patchGeneralSettings({ touchLayouts: layouts });
   showToast('Layout restaurado.');
 });
 $('btnDoneLayout').addEventListener('click', () => {
@@ -818,7 +1109,7 @@ $('btnDoneLayout').addEventListener('click', () => {
   showToast('Layout salvo!');
 });
 
-// Folder Scanner + IPS/BPS Patcher + SRAM Export/Import
+// Folder Scanner + Patcher + SRAM Export/Import
 async function scanLinkedFolder(silent = false) {
   try {
     if (!silent) showToast('Escaneando pasta de jogos...', 3500);

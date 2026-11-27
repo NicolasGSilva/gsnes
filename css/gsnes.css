@@ -1518,3 +1518,266 @@ body[data-theme="xboxseries"] .dpad-box {
   background: #141418;
   border-color: rgba(34, 197, 94, 0.4);
 }
+
+/* =========================================================================
+   PHASE 5: PERSONALITY, WALLPAPER MODES, AVATAR CROPPER & LANDSCAPE FIX
+   ========================================================================= */
+
+/* Ensure ALL modals scroll cleanly and NEVER overflow off-screen in landscape */
+.modal-card {
+  max-height: 88dvh;
+  overflow-y: auto;
+}
+
+/* Profile photo image inside circular avatar */
+.profile-avatar img,
+.user-pill .av img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border-radius: 50%;
+  display: block;
+}
+
+.profile-card {
+  position: relative;
+}
+
+.profile-edit-btn {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  border: 1px solid var(--border);
+  background: rgba(10, 15, 26, 0.85);
+  color: var(--muted);
+  font-size: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.profile-edit-btn:hover { color: #fff; border-color: var(--accent); }
+
+/* Interactive Circular Avatar Cropper */
+.crop-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+}
+
+.crop-stage {
+  position: relative;
+  width: 196px;
+  height: 196px;
+  border-radius: 50%;
+  overflow: hidden;
+  border: 3px solid var(--accent);
+  background: #0a0f1c;
+  touch-action: none;
+  cursor: grab;
+  box-shadow: 0 0 24px rgba(0, 0, 0, 0.6);
+}
+
+.crop-stage:active { cursor: grabbing; }
+
+canvas#cropCanvas {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.crop-controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.crop-controls input[type="range"] { flex: 1; }
+
+/* Discreet top-right + button & Battery indicator */
+.icon-btn-subtle {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  border: 1px solid var(--border);
+  background: rgba(18, 25, 38, 0.72);
+  color: var(--text);
+  font-size: 18px;
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.icon-btn-subtle:hover { border-color: var(--accent); color: var(--accent); }
+
+.batt-chip {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--muted);
+  padding: 2px 6px;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.06);
+}
+.batt-chip.hidden { display: none; }
+
+/* Per-game override badge in Guide Menu */
+.override-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 11px;
+  border-radius: 10px;
+  background: rgba(34, 197, 94, 0.12);
+  border: 1px solid rgba(34, 197, 94, 0.35);
+  font-size: 11.5px;
+  color: #bbf7d0;
+}
+.override-banner.hidden { display: none; }
+
+/* =========================================================================
+   EXTRA PERSONALITY FOR EACH OF THE 5 CONSOLE THEMES
+   ========================================================================= */
+
+/* Aurora 360: 3D Cover Flow perspective + metallic sheen */
+body[data-theme="aurora360"] .coverflow-stage {
+  perspective: 900px;
+}
+body[data-theme="aurora360"] .game-tile {
+  transform: scale(0.86) rotateY(14deg);
+  box-shadow: 0 14px 28px rgba(0, 0, 0, 0.55);
+}
+body[data-theme="aurora360"] .game-tile.selected {
+  transform: scale(1.06) rotateY(0deg);
+  box-shadow: 0 22px 48px rgba(0, 0, 0, 0.78), 0 0 0 2px #22c55e, 0 0 24px rgba(34, 197, 94, 0.35);
+}
+body[data-theme="aurora360"] .details-dock {
+  background: linear-gradient(180deg, rgba(28, 36, 52, 0.9) 0%, rgba(12, 17, 28, 0.96) 100%);
+  border-top: 2px solid rgba(34, 197, 94, 0.45);
+}
+
+/* Switch: pulsing cyan selection frame */
+@keyframes switchPulse {
+  0%, 100% { box-shadow: 0 0 0 3px #00d4ff, 0 0 18px rgba(0, 212, 255, 0.55); }
+  50% { box-shadow: 0 0 0 3px #7df0ff, 0 0 28px rgba(0, 212, 255, 0.85); }
+}
+body[data-theme="switch"] .game-tile.selected {
+  animation: switchPulse 1.8s ease-in-out infinite;
+}
+
+/* PS5: Razor-sharp fullscreen hero art + crisp white glow */
+body[data-theme="ps5"] .dash-backdrop {
+  filter: blur(0px) brightness(0.76) saturate(1.12);
+}
+body[data-theme="ps5"] .details-summary {
+  color: #e2e8f0;
+  text-shadow: 0 2px 10px rgba(0, 0, 0, 0.85);
+}
+
+/* Global Background Mode Overrides (User selectable in General Settings!) */
+body[data-bg-mode="art-full"] .dash-backdrop {
+  inset: 0 !important;
+  filter: blur(0px) brightness(0.72) saturate(1.1) !important;
+}
+body[data-bg-mode="art-blur"] .dash-backdrop {
+  inset: -24px !important;
+  filter: blur(26px) brightness(0.38) saturate(1.25) !important;
+}
+body[data-bg-mode="wallpaper"] .dash-backdrop {
+  inset: 0 !important;
+  filter: blur(0px) brightness(0.68) !important;
+}
+
+/* =========================================================================
+   BULLETPROOF MOBILE LANDSCAPE FIX (NEVER CLIPS OFF-SCREEN!)
+   ========================================================================= */
+@media (orientation: landscape) and (max-height: 560px) {
+  .dash-inner {
+    padding: 6px max(12px, env(safe-area-inset-right)) 6px max(12px, env(safe-area-inset-left)) !important;
+    gap: 4px !important;
+  }
+  .dash-header {
+    min-height: 34px !important;
+  }
+  .user-pill { padding: 3px 9px 3px 4px; }
+  .user-pill .av { width: 22px; height: 22px; font-size: 13px; }
+  .user-pill span { font-size: 12px; }
+  .icon-btn-subtle { width: 28px; height: 28px; font-size: 15px; }
+  .dash-header .btn { padding: 5px 10px; font-size: 11.5px; }
+
+  .dash-subbar {
+    min-height: 26px;
+  }
+  .ftab { padding: 4px 10px; font-size: 11px; }
+
+  .coverflow-stage {
+    min-height: 0 !important;
+    flex: 1 1 0 !important;
+  }
+  .coverflow-track {
+    padding: 4px calc(50% - 68px) !important;
+    gap: 12px !important;
+  }
+  .game-tile {
+    flex: 0 0 136px !important;
+  }
+  .tile-label {
+    padding: 5px 8px;
+    font-size: 11px;
+  }
+  body[data-theme="ps5"] .game-tile { flex: 0 0 68px !important; }
+  body[data-theme="ps5"] .game-tile.selected { flex: 0 0 86px !important; }
+  body[data-theme="ps5"] .coverflow-track { padding: 4px 10px !important; }
+  body[data-theme="xboxseries"] .game-tile { flex: 0 0 98px !important; }
+  body[data-theme="xboxseries"] .game-tile.selected { flex: 0 0 136px !important; }
+  body[data-theme="xboxseries"] .coverflow-track { padding: 4px 10px !important; }
+
+  .details-dock {
+    padding: 7px 12px !important;
+    gap: 8px !important;
+    flex-wrap: nowrap !important;
+  }
+  .details-info {
+    min-width: 0;
+    overflow: hidden;
+  }
+  .details-title {
+    font-size: 14px !important;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .details-chips { margin: 2px 0 0 !important; gap: 4px !important; }
+  .chip { font-size: 9.5px; padding: 1px 6px; }
+  .details-summary { display: none !important; }
+  .details-actions {
+    flex-shrink: 0;
+    flex-wrap: nowrap;
+    gap: 5px;
+  }
+  .details-actions .btn {
+    padding: 6px 10px;
+    font-size: 11px;
+  }
+
+  /* Profiles screen landscape fit */
+  #screenProfiles {
+    padding: 12px !important;
+    gap: 12px !important;
+    overflow-y: auto;
+  }
+  .boot-ring { width: 38px; height: 38px; font-size: 16px; }
+  .boot-title h1 { font-size: 20px; }
+  .profile-card { width: 122px; padding: 12px 10px; gap: 6px; }
+  .profile-avatar { width: 46px; height: 46px; font-size: 22px; }
+}
