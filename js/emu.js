@@ -219,6 +219,25 @@ export class GsnesEmulator {
     }
   }
 
+  applyCheats(cheats = []) {
+    if (!this.core || !this.running || !this.core._gsnes_cheat_reset) return;
+    this.core._gsnes_cheat_reset();
+    const enc = new TextEncoder();
+    let idx = 0;
+    for (const c of cheats) {
+      if (!c || !c.code) continue;
+      const parts = String(c.code).split(/[+\n,;]+/).map((s) => s.trim()).filter(Boolean);
+      for (const code of parts) {
+        const bytes = enc.encode(code);
+        const ptr = this.core._malloc(bytes.length + 1);
+        this.core.HEAPU8.set(bytes, ptr);
+        this.core.HEAPU8[ptr + bytes.length] = 0;
+        this.core._gsnes_cheat_set(idx++, c.enabled ? 1 : 0, ptr);
+        this.core._free(ptr);
+      }
+    }
+  }
+
   captureStateBytes() {
     if (!this.core || !this.running) return null;
     const sz = this.core._gsnes_state_size();

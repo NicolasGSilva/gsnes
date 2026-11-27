@@ -6,6 +6,7 @@ import { db } from './db.js';
 import { parseRomFile, crc32Hex } from './rom.js';
 import { buildInitialMetadata, fetchCoversInParallel } from './scraper.js';
 import { sfx } from './sfx.js';
+import { ACHIEVEMENTS, calcGamerscore } from './achievements.js';
 import { applyPatchFile } from './patcher.js';
 import { folderManager } from './folder.js';
 import { GsnesEmulator } from './emu.js';
@@ -689,10 +690,12 @@ $('btnQuickAdd').addEventListener('click', () => $('romFileInput').click());
 $('btnOpenMenu').addEventListener('click', () => {
   sfx.play('select');
   const totalSec = Object.values(state.userGames).reduce((acc, u) => acc + (u.playTimeSec || 0), 0);
-  const favCount = Object.values(state.userGames).filter((u) => u.favorite).length;
+  const achMap = state.activeProfile?.achievements || {};
+  const unlockedCount = ACHIEVEMENTS.filter((a) => achMap[a.id]).length;
   $('statGames').textContent = String(state.games.length);
-  $('statFavs').textContent = String(favCount);
+  $('statScore').textContent = `${calcGamerscore(achMap)}G`;
   $('statHours').textContent = formatPlayTime(totalSec);
+  $('lblAchCount').textContent = `${unlockedCount} / ${ACHIEVEMENTS.length}`;
   $('modalMenu').classList.remove('hidden');
 });
 $('btnCloseMenu').addEventListener('click', () => { sfx.play('back'); $('modalMenu').classList.add('hidden'); });
@@ -953,7 +956,9 @@ async function launchGame(game, forcedCore = null) {
     $('touchOverlay').classList.toggle('hidden-touch', !isTouch);
 
     await emu.loadGame(state.activeProfile.id, game.id, romBytes, true, coreId);
+    if (game.cheats && game.cheats.length > 0) emu.applyCheats(game.cheats);
     state.userGames[game.id] = await db.saveUserGame(state.activeProfile.id, game.id, { lastPlayed: Date.now() });
+    unlockAchievement('first_play');
     acquireWakeLock();
   } catch (err) {
     showToast(err.message || String(err), 4000);
@@ -1193,6 +1198,160 @@ $('sramFileInput').addEventListener('change', async (e) => {
 document.addEventListener('visibilitychange', () => {
   if (document.hidden && state.screen === 'play' && emu.running) emu.quickSaveAndPersist();
 });
+
+// =========================================================================
+// PHASE 6: ACHIEVEMENTS (GAMERSCORE), CHEATS & METADATA EDITOR
+// =========================================================================
+let achTimer = null;
+async function unlockAchievement(id) {
+  if (!state.activeProfile) return;
+  const ach = ACHIEVEMENTS.find((a) => a.id === id);
+  if (!ach) return;
+  const map = state.activeProfile.achievements || {};
+  if (map[id]) return;
+  map[id] = Date.now();
+  state.activeProfile.achievements = map;
+  await db.saveProfile(state.activeProfile);
+
+  sfx.play('achievement');
+  $('achPopIcon').textContent = ach.icon;
+  $('achPopHead').textContent = `Conquista Desbloqueada • +${ach.points}G`;
+  $('achPopTitle').textContent = ach.title;
+  $('achPopup').classList.add('show');
+  clearTimeout(achTimer);
+  achTimer = setTimeout(() => $('achPopup').classList.remove('show'), 3600);
+}
+
+function checkCollectionAchievements() {
+  if (state.games.length >= 1) unlockAchievement('first_rom');
+  if (state.games.length >= 5) unlockAchievement('collector_5');
+  if (state.games.length >= 15) unlockAchievement('collector_15');
+  const totalSec = Object.values(state.userGames).reduce((a, u) => a + (u.playTimeSec || 0), 0);
+  if (totalSec >= 3600) unlockAchievement('play_1h');
+}
+
+$('btnOpenAch').addEventListener('click', () => {
+  $('modalMenu').classList.add('hidden');
+  sfx.play('select');
+  checkCollectionAchievements();
+  const map = state.activeProfile?.achievements || {};
+  $('achTotalG').textContent = `${calcGamerscore(map)}G`;
+  const list = $('achList');
+  list.innerHTML = '';
+  ACHIEVEMENTS.forEach((a) => {
+    const unlocked = !!map[a.id];
+    const row = document.createElement('div');
+    row.className = 'ach-row' + (unlocked ? ' unlocked' : '');
+    row.innerHTML = `
+      <div class="ach-ico">${unlocked ? a.icon : '🔒'}</div>
+      <div class="ach-info"><strong>${a.title}</strong><small>${a.desc}</small></div>
+      <div class="ach-pts">+${a.points}G</div>
+    `;
+    list.appendChild(row);
+  });
+  $('modalAchievements').classList.remove('hidden');
+});
+$('btnCloseAch').addEventListener('click', () => { sfx.play('back'); $('modalAchievements').classList.add('hidden'); });
+
+function renderCheatsList() {
+  const list = $('cheatList');
+  list.innerHTML = '';
+  const cheats = state.playingGame?.cheats || [];
+  if (cheats.length === 0) {
+    list.innerHTML = '<div style="font-size:12px;color:var(--muted);text-align:center;padding:8px;">Nenhum cheat adicionado para este jogo.</div>';
+    return;
+  }
+  cheats.forEach((c, idx) => {
+    const row = document.createElement('div');
+    row.className = 'cheat-row';
+    row.innerHTML = `
+      <div class="cheat-info"><strong>${c.name || 'Cheat'}</strong><small>${c.code}</small></div>
+      <div class="cheat-actions">
+        <button type="button" class="seg-btn ${c.enabled ? 'active' : ''}" data-act="toggle">${c.enabled ? 'ON' : 'OFF'}</button>
+        <button type="button" class="seg-btn" data-act="del">&times;</button>
+      </div>
+    `;
+    row.querySelector('[data-act="toggle"]').addEventListener('click', async () => {
+      c.enabled = !c.enabled;
+      await saveAndApplyCheats();
+      renderCheatsList();
+    });
+    row.querySelector('[data-act="del"]').addEventListener('click', async () => {
+      state.playingGame.cheats.splice(idx, 1);
+      await saveAndApplyCheats();
+      renderCheatsList();
+    });
+    list.appendChild(row);
+  });
+}
+
+async function saveAndApplyCheats() {
+  if (!state.playingGame) return;
+  await db.saveGame(state.playingGame, null);
+  const gi = state.games.findIndex((x) => x.id === state.playingGame.id);
+  if (gi >= 0) state.games[gi] = state.playingGame;
+  emu.applyCheats(state.playingGame.cheats || []);
+}
+
+$('btnOpenCheats').addEventListener('click', () => {
+  sfx.play('select');
+  $('inpCheatName').value = '';
+  $('inpCheatCode').value = '';
+  renderCheatsList();
+  $('modalCheats').classList.remove('hidden');
+});
+$('btnCloseCheats').addEventListener('click', () => { sfx.play('back'); $('modalCheats').classList.add('hidden'); });
+$('btnAddCheat').addEventListener('click', async () => {
+  const code = $('inpCheatCode').value.trim().toUpperCase();
+  const name = $('inpCheatName').value.trim() || code;
+  if (!code || !state.playingGame) return;
+  state.playingGame.cheats = state.playingGame.cheats || [];
+  state.playingGame.cheats.push({ name, code, enabled: true });
+  await saveAndApplyCheats();
+  $('inpCheatName').value = '';
+  $('inpCheatCode').value = '';
+  sfx.play('select');
+  renderCheatsList();
+  unlockAchievement('used_cheat');
+  showToast(`Cheat "${name}" ativado!`);
+});
+
+$('btnEditGame').addEventListener('click', () => {
+  const g = getFilteredGames()[state.selectedIdx];
+  if (!g) return;
+  sfx.play('select');
+  $('editGameTitle').value = g.title || '';
+  $('editGameYear').value = g.year || '';
+  $('editGameGenre').value = g.genre || '';
+  $('editGameDev').value = g.developer || '';
+  $('editGameSummary').value = g.summary || '';
+  $('modalEditGame').classList.remove('hidden');
+});
+$('btnCancelEditGame').addEventListener('click', () => { sfx.play('back'); $('modalEditGame').classList.add('hidden'); });
+$('btnSaveEditGame').addEventListener('click', async () => {
+  const g = getFilteredGames()[state.selectedIdx];
+  if (!g) return;
+  const updated = {
+    ...g,
+    title: $('editGameTitle').value.trim() || g.title,
+    year: $('editGameYear').value.trim() || g.year,
+    genre: $('editGameGenre').value.trim() || g.genre,
+    developer: $('editGameDev').value.trim() || g.developer,
+    summary: $('editGameSummary').value.trim()
+  };
+  await db.saveGame(updated, null);
+  state.games = await db.getGames();
+  $('modalEditGame').classList.add('hidden');
+  sfx.play('select');
+  renderDashboard();
+  showToast('Informações do jogo atualizadas!');
+});
+
+$('btnRewind').addEventListener('pointerdown', () => unlockAchievement('used_rewind'));
+$('wallpaperFileInput').addEventListener('change', () => unlockAchievement('custom_look'));
+$('coverFileInput').addEventListener('change', () => unlockAchievement('custom_look'));
+$('patchFileInput').addEventListener('change', () => setTimeout(() => unlockAchievement('first_patch'), 600));
+$('btnOpenTheme').addEventListener('click', () => unlockAchievement('theme_swap'));
 
 async function boot() {
   state.profiles = await db.getProfiles();

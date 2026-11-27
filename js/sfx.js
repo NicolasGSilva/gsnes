@@ -79,6 +79,14 @@ class UISounds {
       osc.stop(now + delay + dur + 0.025);
     };
 
+    if (name === 'achievement') {
+      // Iconic console achievement unlock chime
+      voice(659.25, 659.25, 0.14, 'sine', 0.09, 0, 4800);
+      voice(1318.5, 1318.5, 0.28, 'triangle', 0.08, 0.11, 5200);
+      voice(987.77, 1318.5, 0.35, 'sine', 0.05, 0.14, 4800);
+      return;
+    }
+
     const t = this.theme || 'aurora360';
 
     if (t === 'switch') {

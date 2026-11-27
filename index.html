@@ -16,6 +16,13 @@
 <body data-theme="aurora360" data-btn-style="nintendo" data-bg-mode="theme">
 
   <div id="toast" class="toast"></div>
+  <div id="achPopup" class="ach-popup">
+    <div id="achPopIcon" class="ach-orb">🏆</div>
+    <div class="ach-text">
+      <small id="achPopHead">Conquista Desbloqueada &bull; +20G</small>
+      <strong id="achPopTitle">Primeiro Cartucho</strong>
+    </div>
+  </div>
 
   <!-- =================================================================== -->
   <!-- SCREEN 1: USER PROFILES                                             -->
@@ -130,7 +137,7 @@
           <button id="btnPlayGame" class="btn btn-primary" type="button">&#9654; Jogar</button>
           <button id="btnFavGame" class="btn" type="button">&#9733;</button>
           <button id="btnPatchGame" class="btn" type="button">Patch</button>
-          <button id="btnCustomCover" class="btn" type="button">Capa</button>
+          <button id="btnEditGame" class="btn" type="button">Editar</button>
           <button id="btnDelGame" class="btn btn-danger" type="button">Remover</button>
         </div>
       </footer>
@@ -146,7 +153,7 @@
 
       <div class="stats-strip">
         <div class="stat-box"><strong id="statGames">0</strong><span>Jogos</span></div>
-        <div class="stat-box"><strong id="statFavs">0</strong><span>Favoritos</span></div>
+        <div class="stat-box"><strong id="statScore">0G</strong><span>Gamerscore</span></div>
         <div class="stat-box"><strong id="statHours">0m</strong><span>Tempo Total</span></div>
       </div>
 
@@ -162,6 +169,10 @@
       </div>
 
       <div class="menu-list">
+        <button id="btnOpenAch" class="menu-row" type="button">
+          <span>🏆 Conquistas &amp; Gamerscore</span>
+          <small id="lblAchCount">0 / 11</small>
+        </button>
         <button id="btnAddRom" class="menu-row" type="button">
           <span>+ Adicionar ROMs (.sfc / .smc / .zip)</span>
           <small>Manual</small>
@@ -397,13 +408,14 @@
       </div>
 
       <div class="guide-footer">
+        <button id="btnOpenCheats" class="btn" type="button">Cheats (Game Genie)</button>
         <button id="btnEditLayout" class="btn" type="button">Editar Botões Touch</button>
         <button id="btnResetGame" class="btn" type="button">Reiniciar Jogo</button>
         <button id="btnExportSram" class="btn" type="button">Exportar Save (.srm)</button>
         <button id="btnImportSram" class="btn" type="button">Importar Save (.srm)</button>
         <input id="sramFileInput" type="file" accept=".srm,.sav" hidden />
         <button id="btnExitGame" class="btn btn-primary" type="button">Salvar &amp; Sair</button>
-        <button id="btnExitNoSave" class="btn btn-danger" type="button">Sair Sem Salvar</button>
+        <button id="btnExitNoSave" class="btn btn-danger" style="grid-column: 1 / -1;" type="button">Sair Sem Salvar</button>
       </div>
     </div>
   </div>
@@ -418,6 +430,53 @@
       <div class="modal-actions">
         <button id="btnCancelExitNoSave" class="btn" type="button">Voltar ao Jogo</button>
         <button id="btnConfirmExitNoSave" class="btn btn-danger" type="button">Sim, Sair Sem Salvar</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Cheats (Game Genie / Pro Action Replay) Modal -->
+  <div id="modalCheats" class="modal-backdrop hidden">
+    <div class="modal-card">
+      <h2>Cheats (Game Genie / PAR)</h2>
+      <input id="inpCheatName" class="field-input" type="text" placeholder="Descrição (ex: Vidas Infinitas)" />
+      <input id="inpCheatCode" class="field-input" type="text" placeholder="Código (ex: DDB4-6F07 ou 7E0DBE09)" />
+      <button id="btnAddCheat" class="btn btn-primary" type="button">+ Adicionar &amp; Ativar Cheat</button>
+      <div id="cheatList" class="cheat-list"></div>
+      <div class="modal-actions">
+        <button id="btnCloseCheats" class="btn btn-primary" type="button">Concluir</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Achievements / Gamerscore Modal -->
+  <div id="modalAchievements" class="modal-backdrop hidden">
+    <div class="modal-card">
+      <h2>🏆 Conquistas &mdash; <span id="achTotalG" style="color:var(--accent);">0G</span></h2>
+      <div id="achList" class="ach-list"></div>
+      <div class="modal-actions">
+        <button id="btnCloseAch" class="btn btn-primary" type="button">Fechar</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Game Metadata & Custom Cover Editor Modal -->
+  <div id="modalEditGame" class="modal-backdrop hidden">
+    <div class="modal-card">
+      <h2>Editar Jogo &amp; Capa</h2>
+      <input id="editGameTitle" class="field-input" type="text" placeholder="Título do jogo" />
+      <div class="meta-grid">
+        <input id="editGameYear" class="field-input" type="text" placeholder="Ano (ex: 1990)" />
+        <input id="editGameGenre" class="field-input" type="text" placeholder="Gênero" />
+      </div>
+      <input id="editGameDev" class="field-input" type="text" placeholder="Desenvolvedora" />
+      <textarea id="editGameSummary" class="field-input" placeholder="Sinopse / notas do jogo"></textarea>
+      <div class="opt-row">
+        <span>Capa Personalizada</span>
+        <button id="btnCustomCover" class="seg-btn active" type="button">Escolher da Galeria</button>
+      </div>
+      <div class="modal-actions">
+        <button id="btnCancelEditGame" class="btn" type="button">Cancelar</button>
+        <button id="btnSaveEditGame" class="btn btn-primary" type="button">Salvar Alterações</button>
       </div>
     </div>
   </div>

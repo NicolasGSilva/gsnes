@@ -1,4 +1,4 @@
-const CACHE_NAME = 'gsnes-v6';
+const CACHE_NAME = 'gsnes-v7';
 const ASSETS = [
   './',
   './index.html',
@@ -9,6 +9,7 @@ const ASSETS = [
   './js/rom.js',
   './js/scraper.js',
   './js/sfx.js',
+  './js/achievements.js',
   './js/patcher.js',
   './js/folder.js',
   './js/emu.js',
