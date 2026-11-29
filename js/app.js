@@ -1058,10 +1058,8 @@ async function launchGame(game, forcedCore = null) {
     showScreen('play');
     applyAllSettings();
 
-    const isTouch = 'ontouchstart' in window || navigator.maxTouchPoints > 0;
-    $('touchOverlay').classList.toggle('hidden-touch', !isTouch);
-
     await emu.loadGame(state.activeProfile.id, game.id, romBytes, true, coreId);
+    applyAllSettings();
     if (game.cheats && game.cheats.length > 0) emu.applyCheats(game.cheats);
     state.userGames[game.id] = await db.saveUserGame(state.activeProfile.id, game.id, { lastPlayed: Date.now() });
     unlockAchievement('first_play');
@@ -1588,9 +1586,8 @@ function renderCloudGrid() {
         $('modalCloud').classList.add('hidden');
         showScreen('play');
         applyAllSettings();
-        const isTouch = 'ontouchstart' in window || navigator.maxTouchPoints > 0;
-        $('touchOverlay').classList.toggle('hidden-touch', !isTouch);
         await emu.loadGame(state.activeProfile.id, parsed.id, parsed.bytes, false, coreId);
+        applyAllSettings();
         unlockAchievement('first_play');
         acquireWakeLock();
       } catch (err) {
@@ -1682,6 +1679,55 @@ async function loadCloudCatalog(provider) {
 $('btnLoadOneDrive').addEventListener('click', () => loadCloudCatalog('onedrive'));
 $('btnLoadGDrive').addEventListener('click', () => loadCloudCatalog('gdrive'));
 $('inpCloudSearch').addEventListener('input', renderCloudGrid);
+
+// =========================================================================
+// ANDROID BACK GESTURE GUARD (NEVER CLOSES GAME OR APP ACCIDENTALLY!)
+// =========================================================================
+$('btnCancelQuitApp').addEventListener('click', () => {
+  sfx.play('back');
+  $('modalConfirmQuitApp').classList.add('hidden');
+});
+$('btnConfirmQuitApp').addEventListener('click', async () => {
+  $('modalConfirmQuitApp').classList.add('hidden');
+  if (state.screen === 'play' && emu.running) {
+    await emu.quickSaveAndPersist();
+    emu.stop();
+  }
+  await folderManager.exitApp();
+});
+
+window.addEventListener('gsnesBack', () => {
+  // 1. Close any open modal first
+  const modals = [
+    'modalConfirmQuitApp', 'modalConfirmExit', 'modalCheats', 'modalAchievements',
+    'modalEditGame', 'modalTheme', 'modalCloud', 'modalGeneral', 'modalMenu',
+    'modalCrop', 'modalProfile'
+  ];
+  for (const id of modals) {
+    const el = $(id);
+    if (el && !el.classList.contains('hidden')) {
+      input.cancelCapture();
+      sfx.play('back');
+      el.classList.add('hidden');
+      return;
+    }
+  }
+
+  // 2. If in-game: toggle Guide Menu safely instead of closing the app!
+  if (state.screen === 'play') {
+    if (!$('guideOverlay').classList.contains('hidden')) {
+      toggleGuideMenu(false);
+    } else {
+      selectGuideCat('game');
+      toggleGuideMenu(true);
+    }
+    return;
+  }
+
+  // 3. On Dashboard or Profiles: ask for confirmation before closing the app
+  sfx.play('back');
+  $('modalConfirmQuitApp').classList.remove('hidden');
+});
 
 async function boot() {
   await db.initPersistence();

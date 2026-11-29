@@ -2166,9 +2166,10 @@ textarea.field-input {
 }
 
 .play-top-hud {
-  padding-top: max(8px, env(safe-area-inset-top)) !important;
-  padding-left: max(10px, env(safe-area-inset-left)) !important;
-  padding-right: max(10px, env(safe-area-inset-right)) !important;
+  top: max(6px, env(safe-area-inset-top)) !important;
+  left: max(8px, env(safe-area-inset-left)) !important;
+  right: max(8px, env(safe-area-inset-right)) !important;
+  padding: 0 !important;
 }
 
 .touch-overlay,

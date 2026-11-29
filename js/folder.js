@@ -66,6 +66,14 @@ class FolderManager {
     return persisted || !!native;
   }
 
+  async exitApp() {
+    const native = getNativePlugin();
+    if (native?.exitApp) {
+      try { await native.exitApp(); return true; } catch (_) {}
+    }
+    return false;
+  }
+
   async saveAppData(key, obj) {
     const native = getNativePlugin();
     if (!native?.saveAppData) return false;

@@ -64,6 +64,29 @@ public class GsnesFolderPlugin extends Plugin {
         return key.replaceAll("[^a-zA-Z0-9._-]", "_");
     }
 
+    private DocumentFile getSafBackupDir(boolean create) {
+        Uri treeUri = getSavedTreeUri();
+        if (treeUri == null) return null;
+        try {
+            DocumentFile root = DocumentFile.fromTreeUri(getContext(), treeUri);
+            if (root == null || !root.isDirectory()) return null;
+            DocumentFile sub = root.findFile("GSNES_Data");
+            if (sub == null && create) sub = root.createDirectory("GSNES_Data");
+            return sub;
+        } catch (Exception ignored) {
+            return null;
+        }
+    }
+
+    @PluginMethod
+    public void exitApp(PluginCall call) {
+        call.resolve();
+        Activity act = getActivity();
+        if (act != null) {
+            act.runOnUiThread(act::finishAndRemoveTask);
+        }
+    }
+
     @PluginMethod
     public void getStorageInfo(PluginCall call) {
         File dir = getPersistentDataDir();
@@ -78,8 +101,6 @@ public class GsnesFolderPlugin extends Plugin {
     @PluginMethod
     public void requestStoragePermission(PluginCall call) {
         if (Build.VERSION.SDK_INT >= 33) {
-            // Android 13+: App persistent external files dir needs no runtime permission;
-            // user-visible folders use Storage Access Framework (pickFolder).
             JSObject ret = new JSObject();
             ret.put("granted", true);
             ret.put("dataPath", getPersistentDataDir().getAbsolutePath());
@@ -97,7 +118,7 @@ public class GsnesFolderPlugin extends Plugin {
         call.resolve(ret);
     }
 
-    // Save JSON or base64 data into persistent Android storage (NEVER cleared as cache!)
+    // Save to BOTH persistent app dir AND user-visible SAF folder (survives even full APK uninstall!)
     @PluginMethod
     public void saveAppData(PluginCall call) {
         String key = call.getString("key");
@@ -106,10 +127,25 @@ public class GsnesFolderPlugin extends Plugin {
             call.reject("Chave ou valor ausente.");
             return;
         }
+        String safe = sanitizeKey(key);
+        byte[] bytes = value.getBytes(StandardCharsets.UTF_8);
         try {
-            File target = new File(getPersistentDataDir(), sanitizeKey(key));
+            File target = new File(getPersistentDataDir(), safe);
             try (FileOutputStream fos = new FileOutputStream(target)) {
-                fos.write(value.getBytes(StandardCharsets.UTF_8));
+                fos.write(bytes);
+            }
+            // Mirror into user-visible SAF folder/GSNES_Data if linked
+            DocumentFile safDir = getSafBackupDir(true);
+            if (safDir != null) {
+                try {
+                    DocumentFile ex = safDir.findFile(safe);
+                    DocumentFile df = ex != null ? ex : safDir.createFile("application/json", safe);
+                    if (df != null) {
+                        try (OutputStream os = getContext().getContentResolver().openOutputStream(df.getUri(), "wt")) {
+                            if (os != null) os.write(bytes);
+                        }
+                    }
+                } catch (Exception ignored) {}
             }
             JSObject ret = new JSObject();
             ret.put("ok", true);
@@ -127,21 +163,42 @@ public class GsnesFolderPlugin extends Plugin {
             call.reject("Chave ausente.");
             return;
         }
+        String safe = sanitizeKey(key);
         try {
-            File target = new File(getPersistentDataDir(), sanitizeKey(key));
+            File target = new File(getPersistentDataDir(), safe);
+            if (target.exists()) {
+                try (FileInputStream fis = new FileInputStream(target);
+                     ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+                    byte[] buf = new byte[16384];
+                    int n;
+                    while ((n = fis.read(buf)) > 0) out.write(buf, 0, n);
+                    JSObject ret = new JSObject();
+                    ret.put("value", out.toString("UTF-8"));
+                    call.resolve(ret);
+                    return;
+                }
+            }
+            // Fallback: restore from user-visible SAF folder/GSNES_Data after a fresh reinstall!
+            DocumentFile safDir = getSafBackupDir(false);
+            if (safDir != null) {
+                DocumentFile df = safDir.findFile(safe);
+                if (df != null && df.isFile()) {
+                    try (InputStream in = getContext().getContentResolver().openInputStream(df.getUri());
+                         ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+                        if (in != null) {
+                            byte[] buf = new byte[16384];
+                            int n;
+                            while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+                            JSObject ret = new JSObject();
+                            ret.put("value", out.toString("UTF-8"));
+                            call.resolve(ret);
+                            return;
+                        }
+                    }
+                }
+            }
             JSObject ret = new JSObject();
-            if (!target.exists()) {
-                ret.put("value", (Object) null);
-                call.resolve(ret);
-                return;
-            }
-            try (FileInputStream fis = new FileInputStream(target);
-                 ByteArrayOutputStream out = new ByteArrayOutputStream()) {
-                byte[] buf = new byte[16384];
-                int n;
-                while ((n = fis.read(buf)) > 0) out.write(buf, 0, n);
-                ret.put("value", out.toString("UTF-8"));
-            }
+            ret.put("value", (Object) null);
             call.resolve(ret);
         } catch (Exception e) {
             call.reject("Erro ao carregar dados persistentes: " + e.getMessage());

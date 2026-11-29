@@ -26,6 +26,11 @@ jobs:
           distribution: 'temurin'
           java-version: '17'
 
+      - name: Install Permanent Debug Signing Keystore (Enables In-Place Updates)
+        run: |
+          mkdir -p "$HOME/.android"
+          cp android-plugin/gsnes-debug.keystore "$HOME/.android/debug.keystore"
+
       - name: Prepare web assets in www/
         run: |
           mkdir -p www
@@ -37,7 +42,7 @@ jobs:
           npm install
           npx cap add android
 
-      - name: Inject GSNES Icon, Immersive Fullscreen, Game Category & Persistent Storage
+      - name: Inject GSNES Icon, Fullscreen, Back Gesture Guard, Game Category & Persistent Storage
         run: |
           sudo apt-get update -qq && sudo apt-get install -y -qq librsvg2-bin
           RES="android/app/src/main/res"
@@ -55,9 +60,9 @@ jobs:
           sed -i 's/<application /<application android:appCategory="game" android:isGame="true" android:requestLegacyExternalStorage="true" /' "$MANIFEST"
           sed -i '/<\/manifest>/i \    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />\n    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="32" />' "$MANIFEST"
 
-          # Set Semantic Version 0.8.0 in build.gradle
-          sed -i 's/versionCode 1/versionCode 8/' android/app/build.gradle
-          sed -i 's/versionName "1.0"/versionName "0.8.0"/' android/app/build.gradle
+          # Set Semantic Version 0.8.1 in build.gradle
+          sed -i 's/versionCode 1/versionCode 9/' android/app/build.gradle
+          sed -i 's/versionName "1.0"/versionName "0.8.1"/' android/app/build.gradle
 
           PKG_DIR="android/app/src/main/java/com/gsnes/mobile"
           mkdir -p "$PKG_DIR"
@@ -68,6 +73,7 @@ jobs:
           import android.os.Build;
           import android.os.Bundle;
           import android.view.WindowManager;
+          import androidx.activity.OnBackPressedCallback;
           import androidx.core.view.WindowCompat;
           import androidx.core.view.WindowInsetsCompat;
           import androidx.core.view.WindowInsetsControllerCompat;
@@ -79,6 +85,19 @@ jobs:
                   registerPlugin(GsnesFolderPlugin.class);
                   super.onCreate(savedInstanceState);
                   applyImmersiveFullscreen();
+
+                  // Intercept Android Back gesture so swiping back NEVER kills the game accidentally!
+                  getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
+                      @Override
+                      public void handleOnBackPressed() {
+                          if (getBridge() != null && getBridge().getWebView() != null) {
+                              getBridge().getWebView().evaluateJavascript(
+                                  "window.dispatchEvent(new CustomEvent('gsnesBack'));",
+                                  null
+                              );
+                          }
+                      }
+                  });
               }
 
               @Override
@@ -126,7 +145,7 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: latest
-          name: GSNES v0.8.0 Android APK (Latest)
-          body: "Download direto do APK oficial do GSNES v0.8.0 para Android (Tela Cheia Imersiva + Modo Jogo + Suporte a Câmera/Notch + Armazenamento Persistente + Multi-Touch Pro + Configurações por Categoria)."
+          name: GSNES v0.8.1 Android APK (Latest)
+          body: "Download direto do APK oficial do GSNES v0.8.1 para Android (Assinatura permanente para atualizações sem desinstalar + Confirmação ao voltar + Configurações Gerais corrigidas + Tela limpa sem símbolo flutuante)."
           files: GSNES.apk
           make_latest: true

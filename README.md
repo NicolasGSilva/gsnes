@@ -1,6 +1,6 @@
 # GSNES — Console Super Nintendo Portátil
 
-[![Versão](https://img.shields.io/badge/versão-0.8.0-22c55e?style=flat-square)](#histórico-de-versões)
+[![Versão](https://img.shields.io/badge/versão-0.8.1-22c55e?style=flat-square)](#histórico-de-versões)
 [![Plataformas](https://img.shields.io/badge/plataformas-Android%20APK%20%7C%20PWA%20%7C%20iOS%20%7C%20Desktop-3b82f6?style=flat-square)](#como-usar)
 
 O **GSNES** é um console portátil completo de **Super Nintendo (SNES)** construído em **WebAssembly (C/C++ compilado com Emscripten)**, rodando 100% localmente no dispositivo (sem depender de servidores externos para emulação), disponível como **PWA** (iOS, Android e Desktop) e **APK nativo para Android** via Capacitor.
@@ -54,6 +54,12 @@ O projeto segue o padrão **Semantic Versioning (`0.0.0`)**:
 
 ### Histórico de Versões
 
+- **`0.8.1`** — *Atualizações sem Desinstalar, Proteção ao Voltar & Correção de Configurações Gerais*
+  - **Assinatura permanente do APK (`gsnes-debug.keystore`):** futuras atualizações instalam diretamente por cima da versão anterior sem precisar desinstalar e sem perder dados.
+  - **Backup automático na pasta SAF do usuário (`GSNES_Data`):** perfis e saves `.srm` sobrevivem até mesmo a uma desinstalação completa quando a pasta de jogos está vinculada.
+  - **Proteção contra fechamento acidental ao arrastar para voltar (Android):** durante o jogo abre o Menu Guia pausando o jogo com segurança; na biblioteca pede confirmação antes de fechar o app.
+  - **Correção das Configurações Gerais:** configurações globais (Filtro, Proporção, Touch, FPS, Vibração, Auto-Run) agora permanecem intactas ao iniciar qualquer jogo.
+  - **Tela limpa durante o jogo:** removido o símbolo circular `G` flutuando sobre a tela, substituído por um botão discreto `☰ Menu` alinhado no topo.
 - **`0.8.0`** — *Polimento Mobile, Tela Cheia Nativa, Multi-Touch Pro & Armazenamento Persistente*
   - Modo **Tela Cheia Imersiva** nativo no Android, categoria **Jogo** (`appCategory="game"`) e adaptação automática para câmera/notch (*Display Cutout*).
   - **Armazenamento Persistente Nativo** no Android (`GsnesFolderPlugin`) + Backup/Restauração `.json` (evita perda de dados por limpeza de cache).

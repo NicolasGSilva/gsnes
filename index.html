@@ -356,7 +356,7 @@
         <input id="backupFileInput" type="file" accept=".json,application/json" hidden />
 
         <div class="cloud-help" style="text-align:center;margin-top:4px;">
-          GSNES <strong>v0.8.0</strong> &mdash; Armazenamento Persistente Ativo
+          GSNES <strong>v0.8.1</strong> &mdash; Armazenamento Persistente Ativo
         </div>
       </div>
 
@@ -373,7 +373,7 @@
     <div class="play-viewport">
       <div class="play-top-hud">
         <div class="hud-group">
-          <button id="btnGuide" class="guide-btn" type="button" title="Menu Guia (Esc)">G</button>
+          <button id="btnGuide" class="hud-pill" type="button" title="Menu Guia (Esc)">&#9776; Menu</button>
           <span id="fpsBadge" class="hud-pill hidden">60 FPS</span>
         </div>
         <div class="hud-group">
@@ -541,6 +541,20 @@
           <button id="btnImportSram" class="btn" type="button">Importar Save (.srm)</button>
           <input id="sramFileInput" type="file" accept=".srm,.sav" hidden />
         </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Confirm Quit App Modal (Android Back Gesture Guard) -->
+  <div id="modalConfirmQuitApp" class="modal-backdrop hidden">
+    <div class="modal-card">
+      <h2>Sair do GSNES?</h2>
+      <p style="margin:0;font-size:13px;color:var(--muted);line-height:1.5;">
+        Deseja realmente fechar o aplicativo GSNES?
+      </p>
+      <div class="modal-actions">
+        <button id="btnCancelQuitApp" class="btn btn-primary" type="button">Continuar no App</button>
+        <button id="btnConfirmQuitApp" class="btn btn-danger" type="button">Sim, Fechar</button>
       </div>
     </div>
   </div>
