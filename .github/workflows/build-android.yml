@@ -37,7 +37,7 @@ jobs:
           npm install
           npx cap add android
 
-      - name: Inject GSNES App Icon & GsnesFolderPlugin (Android SAF)
+      - name: Inject GSNES Icon, Immersive Fullscreen, Game Category & Persistent Storage
         run: |
           sudo apt-get update -qq && sudo apt-get install -y -qq librsvg2-bin
           RES="android/app/src/main/res"
@@ -50,13 +50,27 @@ jobs:
             cp "$RES/$dir/ic_launcher.png" "$RES/$dir/ic_launcher_foreground.png"
           done
 
+          # Mark app as a Game (Moto Gametime / Android Game Dashboard) + Storage Permissions
+          MANIFEST="android/app/src/main/AndroidManifest.xml"
+          sed -i 's/<application /<application android:appCategory="game" android:isGame="true" android:requestLegacyExternalStorage="true" /' "$MANIFEST"
+          sed -i '/<\/manifest>/i \    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />\n    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="32" />' "$MANIFEST"
+
+          # Set Semantic Version 0.8.0 in build.gradle
+          sed -i 's/versionCode 1/versionCode 8/' android/app/build.gradle
+          sed -i 's/versionName "1.0"/versionName "0.8.0"/' android/app/build.gradle
+
           PKG_DIR="android/app/src/main/java/com/gsnes/mobile"
           mkdir -p "$PKG_DIR"
           cp android-plugin/GsnesFolderPlugin.java "$PKG_DIR/GsnesFolderPlugin.java"
           cat << 'EOF' > "$PKG_DIR/MainActivity.java"
           package com.gsnes.mobile;
 
+          import android.os.Build;
           import android.os.Bundle;
+          import android.view.WindowManager;
+          import androidx.core.view.WindowCompat;
+          import androidx.core.view.WindowInsetsCompat;
+          import androidx.core.view.WindowInsetsControllerCompat;
           import com.getcapacitor.BridgeActivity;
 
           public class MainActivity extends BridgeActivity {
@@ -64,6 +78,31 @@ jobs:
               public void onCreate(Bundle savedInstanceState) {
                   registerPlugin(GsnesFolderPlugin.class);
                   super.onCreate(savedInstanceState);
+                  applyImmersiveFullscreen();
+              }
+
+              @Override
+              public void onWindowFocusChanged(boolean hasFocus) {
+                  super.onWindowFocusChanged(hasFocus);
+                  if (hasFocus) {
+                      applyImmersiveFullscreen();
+                  }
+              }
+
+              private void applyImmersiveFullscreen() {
+                  WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
+                  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                      WindowManager.LayoutParams lp = getWindow().getAttributes();
+                      lp.layoutInDisplayCutoutMode = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R
+                          ? WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+                          : WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+                      getWindow().setAttributes(lp);
+                  }
+                  WindowInsetsControllerCompat controller = WindowCompat.getInsetsController(getWindow(), getWindow().getDecorView());
+                  if (controller != null) {
+                      controller.setSystemBarsBehavior(WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+                      controller.hide(WindowInsetsCompat.Type.systemBars());
+                  }
               }
           }
           EOF
@@ -87,7 +126,7 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: latest
-          name: GSNES Android APK (Latest)
-          body: "Download direto do APK oficial do GSNES para Android (com Pasta Real de Jogos SAF, 5 interfaces selecionáveis, Dual-Core Snes9x 2P e controles customizáveis)."
+          name: GSNES v0.8.0 Android APK (Latest)
+          body: "Download direto do APK oficial do GSNES v0.8.0 para Android (Tela Cheia Imersiva + Modo Jogo + Suporte a Câmera/Notch + Armazenamento Persistente + Multi-Touch Pro + Configurações por Categoria)."
           files: GSNES.apk
           make_latest: true

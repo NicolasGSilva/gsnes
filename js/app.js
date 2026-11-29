@@ -4,13 +4,14 @@
 
 import { db } from './db.js';
 import { parseRomFile, crc32Hex } from './rom.js';
-import { buildInitialMetadata, fetchCoversInParallel } from './scraper.js';
+import { buildInitialMetadata, fetchCoversInParallel, fetchGameCover } from './scraper.js';
 import { sfx } from './sfx.js';
 import { ACHIEVEMENTS, calcGamerscore } from './achievements.js';
 import { applyPatchFile } from './patcher.js';
 import { folderManager } from './folder.js';
 import { GsnesEmulator } from './emu.js';
 import { InputController, BTN_META, BUTTON_STYLES, DEFAULT_KB_MAP, DEFAULT_GP_MAP } from './controls.js';
+import { listGoogleDrive, listOneDrive, downloadCloudRom } from './cloud.js';
 
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
   window.addEventListener('load', () => navigator.serviceWorker.register('./sw.js').catch(() => {}));
@@ -40,7 +41,9 @@ const state = {
   remapMode: 'kb',
   editingProfileId: null,
   pendingSoundKey: null,
-  wakeLock: null
+  wakeLock: null,
+  cloudItems: [],
+  cloudProv: 'onedrive'
 };
 
 const $ = (id) => document.getElementById(id);
@@ -470,7 +473,7 @@ function applyAllSettings() {
   const styleObj = BUTTON_STYLES[btnStyle] || BUTTON_STYLES.nintendo;
   input.applyButtonStyle(btnStyle);
   input.setMappings(gen.kbMap, gen.gpMap);
-  $('lblCurrentBtnStyle').textContent = styleObj.label;
+  input.hapticEnabled = eff.haptic !== false;
   $('btnGuideControls').textContent = styleObj.label;
 
   // Effective (Per-Game or General) video/audio/control settings
@@ -478,6 +481,11 @@ function applyAllSettings() {
   emu.setAspect(eff.aspect || '4:3');
   emu.setMuted(!!eff.muted);
   input.autoRun = !!eff.autoRun;
+
+  const showTouch = eff.showTouch !== false;
+  const isTouchDevice = 'ontouchstart' in window || navigator.maxTouchPoints > 0;
+  $('touchOverlay').classList.toggle('hidden-touch', !showTouch || (!isTouchDevice && eff.showTouch === undefined));
+  $('fpsBadge').classList.toggle('hidden', !eff.showFps);
 
   const cv = $('emuCanvas');
   cv.classList.toggle('aspect-wide', eff.aspect === 'wide');
@@ -499,6 +507,16 @@ function applyAllSettings() {
   document.querySelectorAll('#genBgMode .seg-btn').forEach((b) => b.classList.toggle('active', b.dataset.val === (gen.bgMode || 'theme')));
   $('btnToggleUiSfx').textContent = gen.uiSounds === false ? 'OFF' : 'ON';
   $('btnToggleUiSfx').classList.toggle('active', gen.uiSounds !== false);
+  $('btnGenShowFps').textContent = gen.showFps ? 'ON' : 'OFF';
+  $('btnGenShowFps').classList.toggle('active', !!gen.showFps);
+  $('btnGenShowTouch').textContent = gen.showTouch === false ? 'OFF' : 'ON';
+  $('btnGenShowTouch').classList.toggle('active', gen.showTouch !== false);
+  $('btnGenHaptic').textContent = gen.haptic === false ? 'OFF' : 'ON';
+  $('btnGenHaptic').classList.toggle('active', gen.haptic !== false);
+  $('btnGenCombo').textContent = gen.comboBtn === false ? 'OFF' : 'ON';
+  $('btnGenCombo').classList.toggle('active', gen.comboBtn !== false);
+  $('btnGenAutoRun').textContent = gen.autoRun ? 'ON' : 'OFF';
+  $('btnGenAutoRun').classList.toggle('active', !!gen.autoRun);
 
   // Sync Per-Game Guide Menu buttons
   const activeCore = eff.core || 'snes9x2010';
@@ -506,6 +524,12 @@ function applyAllSettings() {
   document.querySelectorAll('#segFilter .seg-btn').forEach((b) => b.classList.toggle('active', b.dataset.val === (eff.filter || 'sharp')));
   document.querySelectorAll('#segAspect .seg-btn').forEach((b) => b.classList.toggle('active', b.dataset.val === (eff.aspect || '4:3')));
   document.querySelectorAll('#segBtnStyle .seg-btn').forEach((b) => b.classList.toggle('active', b.dataset.val === btnStyle));
+  $('btnToggleTouch').textContent = showTouch ? 'ON' : 'OFF';
+  $('btnToggleTouch').classList.toggle('active', showTouch);
+  $('btnHapticGame').textContent = eff.haptic === false ? 'OFF' : 'ON';
+  $('btnHapticGame').classList.toggle('active', eff.haptic !== false);
+  $('btnShowFpsGame').textContent = eff.showFps ? 'ON' : 'OFF';
+  $('btnShowFpsGame').classList.toggle('active', !!eff.showFps);
   $('btnAutoRun').textContent = eff.autoRun ? 'ON' : 'OFF';
   $('btnAutoRun').classList.toggle('active', !!eff.autoRun);
   $('btnComboToggle').textContent = eff.comboBtn === false ? 'OFF' : 'ON';
@@ -632,6 +656,7 @@ function renderDashboard() {
   });
 
   updateSelectedDetails(games[state.selectedIdx]);
+  requestAnimationFrame(() => selectGameIndex(state.selectedIdx, false));
 }
 
 function selectGameIndex(idx, playSound = true) {
@@ -647,7 +672,7 @@ function selectGameIndex(idx, playSound = true) {
     el.classList.toggle('selected', sel);
     if (sel) {
       const targetLeft = el.offsetLeft - (track.clientWidth - el.clientWidth) / 2;
-      track.scrollTo({ left: Math.max(0, targetLeft), behavior: 'smooth' });
+      track.scrollTo({ left: Math.max(0, targetLeft), behavior: playSound ? 'smooth' : 'auto' });
     }
   });
   updateSelectedDetails(games[clamped]);
@@ -667,7 +692,9 @@ function updateSelectedDetails(game) {
     <span class="chip">${coreLabel}</span>
     <span class="chip">${formatPlayTime(ug.playTimeSec)}</span>
   `;
-  $('btnFavGame').innerHTML = ug.favorite ? '&#9733;' : '&#9734;';
+  const favBtn = $('btnFavGame');
+  favBtn.innerHTML = ug.favorite ? '&#9733;' : '&#9734;';
+  favBtn.classList.toggle('favorited', !!ug.favorite);
   updateSelectedBackdrop(game);
 }
 
@@ -833,16 +860,52 @@ function renderRemapList() {
   });
 }
 
-function openControlsModal() {
-  $('modalMenu').classList.add('hidden');
-  sfx.play('select');
-  renderRemapList();
-  $('modalControls').classList.remove('hidden');
+function selectSettingsCat(cat) {
+  input.cancelCapture();
+  document.querySelectorAll('#settingsCatTabs .cat-tab').forEach((b) => b.classList.toggle('active', b.dataset.cat === cat));
+  $('catVideo').classList.toggle('hidden', cat !== 'video');
+  $('catControls').classList.toggle('hidden', cat !== 'controls');
+  $('catUi').classList.toggle('hidden', cat !== 'ui');
+  $('catData').classList.toggle('hidden', cat !== 'data');
+  if (cat === 'data') refreshStorageStatus();
 }
 
-$('btnOpenControls').addEventListener('click', openControlsModal);
-$('btnGuideControls').addEventListener('click', openControlsModal);
-$('btnCloseControls').addEventListener('click', () => { input.cancelCapture(); sfx.play('back'); $('modalControls').classList.add('hidden'); });
+function selectCtrlSub(sub) {
+  input.cancelCapture();
+  document.querySelectorAll('#ctrlSubTabs .sub-tab').forEach((b) => b.classList.toggle('active', b.dataset.sub === sub));
+  $('ctrlSubTouch').classList.toggle('hidden', sub !== 'touch');
+  $('ctrlSubMap').classList.toggle('hidden', sub === 'touch');
+  if (sub === 'kb' || sub === 'gp') {
+    state.remapMode = sub;
+    renderRemapList();
+  }
+}
+
+async function refreshStorageStatus() {
+  const box = $('storageStatusBox');
+  if (!box) return;
+  const info = await folderManager.getStorageInfo();
+  if (folderManager.mode === 'android') {
+    box.innerHTML = `<strong>✅ Armazenamento Nativo Ativo</strong><br/>Pasta de dados: <code>${info.dataPath}</code>`;
+  } else {
+    box.innerHTML = `<strong>${info.persisted ? '✅ Armazenamento Persistente Ativo' : 'ℹ️ Armazenamento Local'}</strong><br/>Use Exportar Backup ou instale o APK Android para pasta dedicada.`;
+  }
+}
+
+document.querySelectorAll('#settingsCatTabs .cat-tab').forEach((b) => {
+  b.addEventListener('click', () => { sfx.play('move'); selectSettingsCat(b.dataset.cat); });
+});
+
+document.querySelectorAll('#ctrlSubTabs .sub-tab').forEach((b) => {
+  b.addEventListener('click', () => { sfx.play('move'); selectCtrlSub(b.dataset.sub); });
+});
+
+$('btnGuideControls').addEventListener('click', () => {
+  sfx.play('select');
+  selectSettingsCat('controls');
+  selectCtrlSub('touch');
+  $('modalGeneral').classList.remove('hidden');
+});
 
 document.querySelectorAll('#segBtnStyle .seg-btn').forEach((b) => {
   b.addEventListener('click', async () => {
@@ -852,20 +915,59 @@ document.querySelectorAll('#segBtnStyle .seg-btn').forEach((b) => {
   });
 });
 
-document.querySelectorAll('#segRemapMode .seg-btn').forEach((b) => {
-  b.addEventListener('click', () => {
-    input.cancelCapture();
-    sfx.play('move');
-    state.remapMode = b.dataset.val;
-    document.querySelectorAll('#segRemapMode .seg-btn').forEach((x) => x.classList.toggle('active', x === b));
-    renderRemapList();
-  });
-});
+$('btnGenShowFps').addEventListener('click', () => { sfx.play('move'); patchGeneralSettings({ showFps: !getGeneralSettings().showFps }); });
+$('btnGenShowTouch').addEventListener('click', () => { sfx.play('move'); patchGeneralSettings({ showTouch: getGeneralSettings().showTouch === false }); });
+$('btnGenHaptic').addEventListener('click', () => { sfx.play('move'); patchGeneralSettings({ haptic: getGeneralSettings().haptic === false }); });
+$('btnGenCombo').addEventListener('click', () => { sfx.play('move'); patchGeneralSettings({ comboBtn: getGeneralSettings().comboBtn === false }); });
+$('btnGenAutoRun').addEventListener('click', () => { sfx.play('move'); patchGeneralSettings({ autoRun: !getGeneralSettings().autoRun }); });
 
 $('btnResetMap').addEventListener('click', async () => {
   await patchGeneralSettings({ kbMap: { ...DEFAULT_KB_MAP }, gpMap: { ...DEFAULT_GP_MAP } });
   renderRemapList();
   showToast('Mapeamento padrão restaurado.');
+});
+
+$('btnSyncCoversNow').addEventListener('click', async () => {
+  const missing = state.games.filter((g) => !g.boxart).length;
+  if (missing === 0) { showToast('Todos os jogos já possuem capa!'); return; }
+  showToast(`Buscando ${missing} capa(s) online...`, 3500);
+  await runParallelCoverSync();
+  showToast('Sincronização de capas concluída!');
+});
+
+$('btnExportBackup').addEventListener('click', async () => {
+  try {
+    const data = await db.exportBackup();
+    const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `gsnes-backup-v0.8.0.json`;
+    a.click();
+    showToast('Backup completo exportado!');
+  } catch (err) {
+    showToast('Erro ao exportar backup: ' + err.message, 3500);
+  }
+});
+
+$('btnImportBackup').addEventListener('click', () => $('backupFileInput').click());
+$('backupFileInput').addEventListener('change', async (e) => {
+  const f = e.target.files[0];
+  e.target.value = '';
+  if (!f) return;
+  try {
+    const parsed = JSON.parse(await f.text());
+    await db.importBackup(parsed);
+    state.profiles = await db.getProfiles();
+    if (state.activeProfile) {
+      state.activeProfile = state.profiles.find((p) => p.id === state.activeProfile.id) || state.profiles[0];
+      state.userGames = await db.getUserGames(state.activeProfile.id);
+      applyAllSettings();
+      renderDashboard();
+    }
+    showToast('Backup restaurado com sucesso!');
+  } catch (err) {
+    showToast('Backup inválido: ' + err.message, 3800);
+  }
 });
 
 // ROM Importer + Custom Cover
@@ -911,6 +1013,7 @@ $('coverFileInput').addEventListener('change', async (e) => {
   fr.onload = async () => {
     await db.saveGame({ ...g, boxart: fr.result }, null);
     state.games = await db.getGames();
+    $('editCoverPreview').innerHTML = `<img src="${fr.result}" alt="${g.title}" />`;
     renderDashboard();
     showToast('Capa personalizada salva!');
   };
@@ -922,9 +1025,11 @@ $('btnFavGame').addEventListener('click', async () => {
   const g = getFilteredGames()[state.selectedIdx];
   if (!g || !state.activeProfile) return;
   const cur = state.userGames[g.id] || {};
-  state.userGames[g.id] = await db.saveUserGame(state.activeProfile.id, g.id, { favorite: !cur.favorite });
+  const nextFav = !cur.favorite;
+  state.userGames[g.id] = await db.saveUserGame(state.activeProfile.id, g.id, { favorite: nextFav });
   sfx.play('select');
   renderDashboard();
+  showToast(nextFav ? `★ ${g.title} adicionado aos Favoritos!` : `☆ ${g.title} removido dos Favoritos.`);
 });
 $('btnDelGame').addEventListener('click', async () => {
   const g = getFilteredGames()[state.selectedIdx];
@@ -1016,9 +1121,37 @@ function toggleGuideMenu(forceOpen = null) {
   }
 }
 
-$('btnGuide').addEventListener('click', () => toggleGuideMenu(true));
+function selectGuideCat(gcat) {
+  document.querySelectorAll('#guideCatTabs .cat-tab').forEach((b) => b.classList.toggle('active', b.dataset.gcat === gcat));
+  $('gcatGame').classList.toggle('hidden', gcat !== 'game');
+  $('gcatVideo').classList.toggle('hidden', gcat !== 'video');
+  $('gcatCtrl').classList.toggle('hidden', gcat !== 'ctrl');
+  $('gcatSaves').classList.toggle('hidden', gcat !== 'saves');
+}
+
+document.querySelectorAll('#guideCatTabs .cat-tab').forEach((b) => {
+  b.addEventListener('click', () => { sfx.play('move'); selectGuideCat(b.dataset.gcat); });
+});
+
+emu.onFps = (fps) => {
+  const el = $('fpsBadge');
+  if (el && !el.classList.contains('hidden')) el.textContent = `${fps} FPS`;
+};
+
+$('btnGuide').addEventListener('click', () => { selectGuideCat('game'); toggleGuideMenu(true); });
 $('btnGuideClose').addEventListener('click', () => toggleGuideMenu(false));
-$('btnToggleTouch').addEventListener('click', () => $('touchOverlay').classList.toggle('hidden-touch'));
+$('btnToggleTouch').addEventListener('click', () => {
+  sfx.play('move');
+  patchGameSettings({ showTouch: getEffectiveSettings(state.playingGame?.id).showTouch === false });
+});
+$('btnHapticGame').addEventListener('click', () => {
+  sfx.play('move');
+  patchGameSettings({ haptic: getEffectiveSettings(state.playingGame?.id).haptic === false });
+});
+$('btnShowFpsGame').addEventListener('click', () => {
+  sfx.play('move');
+  patchGameSettings({ showFps: !getEffectiveSettings(state.playingGame?.id).showFps });
+});
 $('btnResetGameOverride').addEventListener('click', resetGameOverride);
 
 $('btnRewind').addEventListener('pointerdown', (e) => { e.preventDefault(); emu.rewinding = true; $('btnRewind').classList.add('active'); });
@@ -1320,31 +1453,27 @@ $('btnEditGame').addEventListener('click', () => {
   const g = getFilteredGames()[state.selectedIdx];
   if (!g) return;
   sfx.play('select');
-  $('editGameTitle').value = g.title || '';
-  $('editGameYear').value = g.year || '';
-  $('editGameGenre').value = g.genre || '';
-  $('editGameDev').value = g.developer || '';
-  $('editGameSummary').value = g.summary || '';
+  $('editCoverPreview').innerHTML = g.boxart
+    ? `<img src="${g.boxart}" alt="${g.title}" />`
+    : `<span>Sem capa</span>`;
   $('modalEditGame').classList.remove('hidden');
 });
 $('btnCancelEditGame').addEventListener('click', () => { sfx.play('back'); $('modalEditGame').classList.add('hidden'); });
-$('btnSaveEditGame').addEventListener('click', async () => {
+$('btnRefetchCover').addEventListener('click', async () => {
   const g = getFilteredGames()[state.selectedIdx];
   if (!g) return;
-  const updated = {
-    ...g,
-    title: $('editGameTitle').value.trim() || g.title,
-    year: $('editGameYear').value.trim() || g.year,
-    genre: $('editGameGenre').value.trim() || g.genre,
-    developer: $('editGameDev').value.trim() || g.developer,
-    summary: $('editGameSummary').value.trim()
-  };
-  await db.saveGame(updated, null);
+  showToast(`Buscando capa de ${g.title}...`, 3000);
+  const { boxart, snap } = await fetchGameCover(g);
+  if (!boxart) {
+    showToast('Capa não encontrada automaticamente. Escolha uma da galeria!', 3400);
+    return;
+  }
+  await db.saveGame({ ...g, boxart, snap: snap || g.snap }, null);
   state.games = await db.getGames();
-  $('modalEditGame').classList.add('hidden');
+  $('editCoverPreview').innerHTML = `<img src="${boxart}" alt="${g.title}" />`;
   sfx.play('select');
   renderDashboard();
-  showToast('Informações do jogo atualizadas!');
+  showToast('Capa atualizada com sucesso!');
 });
 
 $('btnRewind').addEventListener('pointerdown', () => unlockAchievement('used_rewind'));
@@ -1353,7 +1482,208 @@ $('coverFileInput').addEventListener('change', () => unlockAchievement('custom_l
 $('patchFileInput').addEventListener('change', () => setTimeout(() => unlockAchievement('first_patch'), 600));
 $('btnOpenTheme').addEventListener('click', () => unlockAchievement('theme_swap'));
 
+// =========================================================================
+// PHASE 7: CLOUD DOWNLOAD STORE (ONEDRIVE & GOOGLE DRIVE)
+// =========================================================================
+function openCloudModal() {
+  $('modalMenu').classList.add('hidden');
+  sfx.play('select');
+  const saved = getGeneralSettings().cloud || {};
+  $('inpOdUrl').value = saved.odUrl || '';
+  $('inpOdToken').value = saved.odToken || '';
+  $('inpGdUrl').value = saved.gdUrl || '';
+  $('inpGdKey').value = saved.gdKey || '';
+  $('modalCloud').classList.remove('hidden');
+}
+
+$('btnQuickCloud').addEventListener('click', openCloudModal);
+$('btnOpenCloud').addEventListener('click', openCloudModal);
+$('btnCloseCloud').addEventListener('click', () => {
+  sfx.play('back');
+  $('modalCloud').classList.add('hidden');
+});
+
+document.querySelectorAll('#segCloudProv .seg-btn').forEach((b) => {
+  b.addEventListener('click', () => {
+    sfx.play('move');
+    state.cloudProv = b.dataset.val;
+    document.querySelectorAll('#segCloudProv .seg-btn').forEach((x) => x.classList.toggle('active', x === b));
+    $('cloudOdBox').classList.toggle('hidden', state.cloudProv !== 'onedrive');
+    $('cloudGdBox').classList.toggle('hidden', state.cloudProv !== 'gdrive');
+  });
+});
+
+function renderCloudGrid() {
+  const grid = $('cloudGrid');
+  grid.innerHTML = '';
+  const q = ($('inpCloudSearch').value || '').trim().toLowerCase();
+  const existingNames = new Set(state.games.map((g) => (g.filename || '').toLowerCase()));
+  const filtered = state.cloudItems.filter((it) => {
+    if (!q) return true;
+    return (it.meta.title || '').toLowerCase().includes(q) || (it.name || '').toLowerCase().includes(q);
+  });
+
+  if (filtered.length === 0) {
+    grid.innerHTML = '<div style="grid-column:1/-1;font-size:12px;color:var(--muted);text-align:center;padding:12px;">Nenhum jogo encontrado com esse filtro.</div>';
+    return;
+  }
+
+  filtered.forEach((item) => {
+    const inLib = existingNames.has((item.name || '').toLowerCase());
+    const sizeLabel = item.size ? `${Math.max(1, Math.round(item.size / 1024))} KB` : 'SNES';
+    const card = document.createElement('div');
+    card.className = 'cloud-card';
+    card.dataset.rid = item.remoteId;
+    card.innerHTML = `
+      <div class="cloud-art">
+        ${item.meta.boxart
+          ? `<img src="${item.meta.boxart}" alt="${item.meta.title}" />`
+          : `<span style="font-size:28px;opacity:0.45;">🎮</span>`}
+        <span class="cloud-badge">${inLib ? '✓ Na Biblioteca' : (item.provider === 'onedrive' ? 'OneDrive' : 'GDrive')}</span>
+      </div>
+      <div class="cloud-body">
+        <div class="cloud-title" title="${item.meta.title}">${item.meta.title}</div>
+        <div class="cloud-meta">${item.meta.genre} • ${sizeLabel}</div>
+        <div class="cloud-btns">
+          <button type="button" class="c-dl">${inLib ? '✓ Salvo' : '⬇ Baixar'}</button>
+          <button type="button" class="c-play">▶ Jogar</button>
+        </div>
+      </div>
+    `;
+
+    // Download to offline Library (+ copy to linked Android/PC folder)
+    const btnDl = card.querySelector('.c-dl');
+    btnDl.addEventListener('click', async () => {
+      btnDl.disabled = true;
+      btnDl.textContent = 'Baixando...';
+      try {
+        const file = await downloadCloudRom(item);
+        await importRomFiles([file], true);
+        btnDl.textContent = '✓ Salvo';
+        const badge = card.querySelector('.cloud-badge');
+        if (badge) badge.textContent = '✓ Na Biblioteca';
+        showToast(`${item.meta.title} baixado para a biblioteca!`);
+      } catch (err) {
+        btnDl.disabled = false;
+        btnDl.textContent = '⬇ Baixar';
+        showToast(err.message || String(err), 4000);
+      }
+    });
+
+    // Play Now directly in RAM (no permanent save to library)
+    const btnPlay = card.querySelector('.c-play');
+    btnPlay.addEventListener('click', async () => {
+      btnPlay.disabled = true;
+      btnPlay.textContent = 'Abrindo...';
+      try {
+        showToast(`Carregando ${item.meta.title} direto da nuvem...`, 3500);
+        const file = await downloadCloudRom(item);
+        const parsed = await parseRomFile(file);
+        const tempGame = { ...buildInitialMetadata(parsed), boxart: item.meta.boxart || null, isCloudStream: true };
+        const eff = getEffectiveSettings(tempGame.id);
+        const coreId = eff.core || 'snes9x2010';
+        state.playingGame = tempGame;
+        $('guideGameTitle').textContent = `${tempGame.title} (Nuvem)`;
+        $('modalCloud').classList.add('hidden');
+        showScreen('play');
+        applyAllSettings();
+        const isTouch = 'ontouchstart' in window || navigator.maxTouchPoints > 0;
+        $('touchOverlay').classList.toggle('hidden-touch', !isTouch);
+        await emu.loadGame(state.activeProfile.id, parsed.id, parsed.bytes, false, coreId);
+        unlockAchievement('first_play');
+        acquireWakeLock();
+      } catch (err) {
+        showToast(err.message || String(err), 4200);
+      } finally {
+        btnPlay.disabled = false;
+        btnPlay.textContent = '▶ Jogar';
+      }
+    });
+
+    grid.appendChild(card);
+  });
+}
+
+async function loadCloudCatalog(provider) {
+  const statusEl = $('cloudStatus');
+  const odUrl = $('inpOdUrl').value.trim();
+  const odToken = $('inpOdToken').value.trim();
+  const gdUrl = $('inpGdUrl').value.trim();
+  const gdKey = $('inpGdKey').value.trim();
+
+  await patchGeneralSettings({
+    cloud: { odUrl, odToken, gdUrl, gdKey }
+  });
+
+  statusEl.textContent = 'Conectando e listando jogos na nuvem...';
+  $('cloudGrid').innerHTML = '';
+
+  try {
+    let rawItems = [];
+    if (provider === 'onedrive') {
+      rawItems = await listOneDrive({ shareUrl: odUrl, token: odToken });
+    } else {
+      const isOAuth = gdKey.startsWith('ya29.');
+      rawItems = await listGoogleDrive({
+        folderUrl: gdUrl,
+        apiKey: isOAuth ? '' : gdKey,
+        token: isOAuth ? gdKey : ''
+      });
+    }
+
+    if (rawItems.length === 0) {
+      statusEl.textContent = 'Nenhum arquivo SNES (.sfc, .smc, .zip) encontrado nessa pasta.';
+      $('inpCloudSearch').classList.add('hidden');
+      state.cloudItems = [];
+      return;
+    }
+
+    state.cloudItems = rawItems
+      .sort((a, b) => a.name.localeCompare(b.name))
+      .map((it) => ({
+        ...it,
+        meta: buildInitialMetadata({
+          id: it.remoteId,
+          crc: it.remoteId,
+          filename: it.name,
+          internalTitle: '',
+          region: 'Cloud',
+          sizeKB: Math.round((it.size || 0) / 1024)
+        })
+      }));
+
+    $('inpCloudSearch').value = '';
+    $('inpCloudSearch').classList.remove('hidden');
+    statusEl.textContent = `${state.cloudItems.length} jogos encontrados! Carregando capas automaticamente...`;
+    renderCloudGrid();
+
+    // Fetch cover previews in parallel without downloading any ROMs!
+    const metas = state.cloudItems.map((it) => it.meta);
+    let coversLoaded = 0;
+    await fetchCoversInParallel(metas, (meta, boxart) => {
+      if (!boxart) return;
+      meta.boxart = boxart;
+      coversLoaded++;
+      const card = $('cloudGrid').querySelector(`.cloud-card[data-rid="${CSS.escape(meta.id)}"] .cloud-art`);
+      if (card) {
+        const badge = card.querySelector('.cloud-badge');
+        card.innerHTML = `<img src="${boxart}" alt="${meta.title}" />`;
+        if (badge) card.appendChild(badge);
+      }
+    });
+    statusEl.textContent = `${state.cloudItems.length} jogos prontos (${coversLoaded} capas carregadas). Escolha Baixar ou Jogar direto!`;
+  } catch (err) {
+    statusEl.textContent = `Erro: ${err.message || String(err)}`;
+    showToast(err.message || String(err), 4200);
+  }
+}
+
+$('btnLoadOneDrive').addEventListener('click', () => loadCloudCatalog('onedrive'));
+$('btnLoadGDrive').addEventListener('click', () => loadCloudCatalog('gdrive'));
+$('inpCloudSearch').addEventListener('input', renderCloudGrid);
+
 async function boot() {
+  await db.initPersistence();
   state.profiles = await db.getProfiles();
   renderProfiles();
   showScreen('profiles');

@@ -1,4 +1,7 @@
-// GSNES IndexedDB Persistence Layer (Profiles, Games, ROMs, Covers, SRAM, Save States)
+// GSNES IndexedDB + Native Android Persistent Storage Mirror
+// Prevents data loss when Android/browser clears WebView cache!
+
+import { folderManager, uint8ToBase64, base64ToUint8 } from './folder.js';
 
 const DB_NAME = 'gsnes_db_v1';
 const DB_VERSION = 1;
@@ -40,7 +43,39 @@ async function tx(store, mode, fn) {
   });
 }
 
+let mirrorTimer = null;
+function scheduleNativeMirror() {
+  if (folderManager.mode !== 'android') return;
+  clearTimeout(mirrorTimer);
+  mirrorTimer = setTimeout(async () => {
+    try {
+      const profiles = await tx('profiles', 'readonly', (s) => s.getAll());
+      const userGames = await tx('userGames', 'readonly', (s) => s.getAll());
+      await folderManager.saveAppData('gsnes_meta.json', { profiles, userGames, savedAt: Date.now() });
+    } catch (_) {}
+  }, 600);
+}
+
 export const db = {
+  async initPersistence() {
+    await folderManager.requestPersistentStorage();
+    // If IndexedDB was wiped by Android cache cleaner, restore profiles & userGames from native persistent dir!
+    if (folderManager.mode === 'android') {
+      try {
+        const curProfiles = await tx('profiles', 'readonly', (s) => s.getAll());
+        if (curProfiles.length === 0) {
+          const saved = await folderManager.loadAppData('gsnes_meta.json');
+          if (saved?.profiles?.length) {
+            for (const p of saved.profiles) await tx('profiles', 'readwrite', (s) => s.put(p));
+          }
+          if (saved?.userGames?.length) {
+            for (const ug of saved.userGames) await tx('userGames', 'readwrite', (s) => s.put(ug));
+          }
+        }
+      } catch (_) {}
+    }
+  },
+
   // Profiles
   async getProfiles() {
     const list = await tx('profiles', 'readonly', (s) => s.getAll());
@@ -57,6 +92,9 @@ export const db = {
           aspect: '4:3',
           autoRun: false,
           comboBtn: true,
+          showTouch: true,
+          haptic: true,
+          showFps: false,
           uiSounds: true,
           muted: false,
           touchLayouts: {}
@@ -69,11 +107,15 @@ export const db = {
   },
 
   async saveProfile(profile) {
-    return tx('profiles', 'readwrite', (s) => s.put(profile));
+    const r = await tx('profiles', 'readwrite', (s) => s.put(profile));
+    scheduleNativeMirror();
+    return r;
   },
 
   async deleteProfile(id) {
-    return tx('profiles', 'readwrite', (s) => s.delete(id));
+    const r = await tx('profiles', 'readwrite', (s) => s.delete(id));
+    scheduleNativeMirror();
+    return r;
   },
 
   // Games & ROMs
@@ -120,16 +162,30 @@ export const db = {
     };
     const next = { ...existing, ...patch, key, profileId, gameId };
     await tx('userGames', 'readwrite', (s) => s.put(next));
+    scheduleNativeMirror();
     return next;
   },
 
-  // Battery SRAM per profile + game
+  // Battery SRAM per profile + game (mirrored to native Android folder!)
   async getSram(profileId, gameId) {
-    return tx('sram', 'readonly', (s) => s.get(`${profileId}:${gameId}`));
+    const local = await tx('sram', 'readonly', (s) => s.get(`${profileId}:${gameId}`));
+    if (local && local.length > 0) return local;
+    if (folderManager.mode === 'android') {
+      const saved = await folderManager.loadAppData(`sram_${profileId}_${gameId}.json`);
+      if (saved?.b64) {
+        const bytes = base64ToUint8(saved.b64);
+        await tx('sram', 'readwrite', (s) => s.put(bytes, `${profileId}:${gameId}`));
+        return bytes;
+      }
+    }
+    return null;
   },
 
   async saveSram(profileId, gameId, bytes) {
-    return tx('sram', 'readwrite', (s) => s.put(bytes, `${profileId}:${gameId}`));
+    await tx('sram', 'readwrite', (s) => s.put(bytes, `${profileId}:${gameId}`));
+    if (folderManager.mode === 'android' && bytes && bytes.length > 0) {
+      folderManager.saveAppData(`sram_${profileId}_${gameId}.json`, { b64: uint8ToBase64(bytes) }).catch(() => {});
+    }
   },
 
   // Save States (slot 0 = Quick Resume Auto-Save, slots 1..6 = manual slots)
@@ -152,5 +208,36 @@ export const db = {
 
   async deleteState(profileId, gameId, slot) {
     return tx('states', 'readwrite', (s) => s.delete(`${profileId}:${gameId}:${slot}`));
+  },
+
+  // Full JSON Backup / Restore (profiles + favorites + SRAM saves)
+  async exportBackup() {
+    const profiles = await tx('profiles', 'readonly', (s) => s.getAll());
+    const userGames = await tx('userGames', 'readonly', (s) => s.getAll());
+    const dbInst = await openDB();
+    const sramMap = {};
+    await new Promise((resolve) => {
+      const t = dbInst.transaction('sram', 'readonly');
+      const req = t.objectStore('sram').openCursor();
+      req.onsuccess = (e) => {
+        const cur = e.target.result;
+        if (cur) {
+          if (cur.value && cur.value.length) sramMap[cur.key] = uint8ToBase64(cur.value);
+          cur.continue();
+        } else resolve();
+      };
+      req.onerror = () => resolve();
+    });
+    return { app: 'GSNES', version: '0.8.0', exportedAt: Date.now(), profiles, userGames, sram: sramMap };
+  },
+
+  async importBackup(data) {
+    if (!data || data.app !== 'GSNES') throw new Error('Arquivo de backup GSNES inválido.');
+    for (const p of (data.profiles || [])) await tx('profiles', 'readwrite', (s) => s.put(p));
+    for (const ug of (data.userGames || [])) await tx('userGames', 'readwrite', (s) => s.put(ug));
+    for (const [k, b64] of Object.entries(data.sram || {})) {
+      await tx('sram', 'readwrite', (s) => s.put(base64ToUint8(b64), k));
+    }
+    scheduleNativeMirror();
   }
 };

@@ -1,8 +1,12 @@
 // GSNES Fast Parallel Metadata & Cover Scraper (jsDelivr CDN + raw.githubusercontent fallback)
 
 const CDN_BASES = [
-  'https://cdn.jsdelivr.net/gh/libretro-thumbnails/Nintendo_-_Super_Nintendo_Entertainment_System@master',
-  'https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Super_Nintendo_Entertainment_System/master'
+  'https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Super_Nintendo_Entertainment_System/master',
+  'https://cdn.jsdelivr.net/gh/libretro-thumbnails/Nintendo_-_Super_Nintendo_Entertainment_System@master'
+];
+const DIRECT_IMG_BASES = [
+  'https://raw.githubusercontent.com/libretro-thumbnails/Nintendo_-_Super_Nintendo_Entertainment_System/master',
+  'https://thumbnails.libretro.com/Nintendo%20-%20Super%20Nintendo%20Entertainment%20System'
 ];
 
 const CATALOG = [
@@ -36,7 +40,7 @@ const CATALOG = [
   { match: ['SECRET OF MANA'], libretro: 'Secret of Mana (USA)', title: 'Secret of Mana', year: 1993, dev: 'Square', genre: 'Action RPG', summary: 'Combate em tempo real, magias elementais e trilha sonora encantadora.' },
   { match: ['KILLER INSTINCT'], libretro: 'Killer Instinct (USA)', title: 'Killer Instinct', year: 1995, dev: 'Rare', genre: 'Luta', summary: 'Ultra Combos, visuais pré-renderizados e trilha sonora pesada.' },
   { match: ['SUNSET RIDERS'], libretro: 'Sunset Riders (USA)', title: 'Sunset Riders', year: 1993, dev: 'Konami', genre: 'Run & Gun', summary: 'Ação arcade no Velho Oeste caçando fora-da-lei com Steve, Billy, Bob e Cormano.' },
-  { match: ['ALADDIN'], libretro: "Disney's Aladdin (USA)", title: "Disney's Aladdin", year: 1993, dev: 'Capcom', genre: 'Plataforma', summary: 'Acrobacias ágeis pelas ruas de Agrabah e pela Caverna das Maravilhas.' },
+  { match: ['ALADDIN'], libretro: 'Aladdin (USA)', title: "Disney's Aladdin", year: 1993, dev: 'Capcom', genre: 'Plataforma', summary: 'Acrobacias ágeis pelas ruas de Agrabah e pela Caverna das Maravilhas.' },
   { match: ['GOOF TROOP'], libretro: 'Goof Troop (USA)', title: 'Goof Troop', year: 1993, dev: 'Capcom', genre: 'Aventura / Puzzle', summary: 'Pateta e Max resolvem puzzles e enfrentam piratas em uma aventura clássica da Capcom.' },
   { match: ['TURTLES IN TIME', 'TMNT'], libretro: 'Teenage Mutant Ninja Turtles IV - Turtles in Time (USA)', title: 'TMNT IV: Turtles in Time', year: 1992, dev: 'Konami', genre: 'Beat \'em up', summary: 'As Tartarugas Ninja viajam no tempo distribuindo golpes contra o Clã do Pé e Destruidor.' },
   { match: ['SUPER BOMBERMAN'], libretro: 'Super Bomberman (USA)', title: 'Super Bomberman', year: 1993, dev: 'Hudson Soft', genre: 'Ação / Puzzle', summary: 'Labirintos explosivos no modo história e batalhas frenéticas clássicas.' },
@@ -95,52 +99,85 @@ export function buildInitialMetadata(romInfo) {
       : `ROM de Super Nintendo (${romInfo.region}, ${romInfo.sizeKB} KB). Cabeçalho interno: ${romInfo.internalTitle || 'N/A'}.`,
     boxart: null,
     snap: null,
-    core: null, // null = follow profile default ('snes9x2010' | 'snes9x163')
+    core: null,
     addedAt: Date.now()
   };
+}
+
+async function compressBlobToDataUrl(blob) {
+  try {
+    const bmp = await createImageBitmap(blob);
+    const maxW = 360;
+    const scale = Math.min(1, maxW / bmp.width);
+    const c = document.createElement('canvas');
+    c.width = Math.max(1, Math.round(bmp.width * scale));
+    c.height = Math.max(1, Math.round(bmp.height * scale));
+    c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
+    bmp.close?.();
+    return c.toDataURL('image/jpeg', 0.84);
+  } catch {
+    return await new Promise((resolve) => {
+      const fr = new FileReader();
+      fr.onloadend = () => resolve(fr.result || null);
+      fr.onerror = () => resolve(null);
+      fr.readAsDataURL(blob);
+    });
+  }
+}
+
+function probeDirectImg(url) {
+  return new Promise((resolve) => {
+    const img = new Image();
+    const timer = setTimeout(() => { img.src = ''; resolve(null); }, 7000);
+    img.onload = () => { clearTimeout(timer); resolve(url); };
+    img.onerror = () => { clearTimeout(timer); resolve(null); };
+    img.src = url;
+  });
 }
 
 async function fetchImageDataUrl(pathSuffix) {
   for (const base of CDN_BASES) {
     try {
       const ctrl = new AbortController();
-      const timer = setTimeout(() => ctrl.abort(), 5000);
+      const timer = setTimeout(() => ctrl.abort(), 9000);
       const resp = await fetch(`${base}/${pathSuffix}`, { mode: 'cors', signal: ctrl.signal });
       clearTimeout(timer);
       if (!resp.ok) continue;
       const blob = await resp.blob();
-      return await new Promise((resolve) => {
-        const fr = new FileReader();
-        fr.onloadend = () => resolve(fr.result || null);
-        fr.onerror = () => resolve(null);
-        fr.readAsDataURL(blob);
-      });
+      return await compressBlobToDataUrl(blob);
     } catch {
       // try next CDN
     }
+  }
+  // Fallback: direct <img> probe (works even when CORS fetch is restricted on mobile WebViews!)
+  for (const base of DIRECT_IMG_BASES) {
+    const ok = await probeDirectImg(`${base}/${pathSuffix}`);
+    if (ok) return ok;
   }
   return null;
 }
 
 export async function fetchGameCover(game) {
   const matched = matchCatalog(game);
-  const libName = game.libretroName || (matched ? matched.libretro : `${game.title} (USA)`);
-  const encoded = encodeURIComponent(toLibretroSafeName(libName));
+  const candidates = [];
+  if (matched?.libretro) candidates.push(matched.libretro);
+  if (game.libretroName && !candidates.includes(game.libretroName)) candidates.push(game.libretroName);
+  const clean = cleanFilenameTitle(game.filename) || game.title || '';
+  if (clean) {
+    for (const suffix of ['(USA)', '(Japan, USA)', '(Europe)', '(World)', '(USA) (Rev 1)', '(Japan)']) {
+      const c = `${clean} ${suffix}`;
+      if (!candidates.includes(c)) candidates.push(c);
+    }
+  }
 
-  let [boxart, snap] = await Promise.all([
-    fetchImageDataUrl(`Named_Boxarts/${encoded}.png`),
-    fetchImageDataUrl(`Named_Snaps/${encoded}.png`)
-  ]);
-
-  if (!boxart && !matched) {
-    const clean = cleanFilenameTitle(game.filename) || game.title;
-    for (const suffix of ['(Japan, USA)', '(Europe)', '(Japan)']) {
-      const alt = encodeURIComponent(toLibretroSafeName(`${clean} ${suffix}`));
-      boxart = await fetchImageDataUrl(`Named_Boxarts/${alt}.png`);
-      if (boxart) {
-        snap = await fetchImageDataUrl(`Named_Snaps/${alt}.png`);
-        break;
-      }
+  let boxart = null;
+  let snap = null;
+  for (const name of candidates) {
+    const encoded = encodeURIComponent(toLibretroSafeName(name));
+    boxart = await fetchImageDataUrl(`Named_Boxarts/${encoded}.png`);
+    if (boxart) {
+      snap = await fetchImageDataUrl(`Named_Snaps/${encoded}.png`);
+      break;
     }
   }
   return { boxart, snap };

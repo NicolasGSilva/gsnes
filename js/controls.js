@@ -228,89 +228,148 @@ export class InputController {
   }
 
   haptic() {
-    if (navigator.vibrate) try { navigator.vibrate(7); } catch (_) {}
+    if (this.hapticEnabled === false) return;
+    if (navigator.vibrate) try { navigator.vibrate(9); } catch (_) {}
   }
 
+  // True Pro Multi-Touch Engine:
+  // Evaluates ALL active touches simultaneously on #touchOverlay so pressing 2, 3, or 4+
+  // buttons at once (e.g., D-pad + hold Y to charge + tap B to jump + tap A to dash in Mega Man X)
+  // and thumb-rolling across Y/B/A/X works with zero dropped inputs or stuck buttons!
   bindTouch() {
-    document.querySelectorAll('[data-snes-bits]').forEach((el) => {
-      const bits = el.dataset.snesBits.split(',').map((n) => parseInt(n, 10));
-      const pointers = new Set();
-
-      el.addEventListener('pointerdown', (e) => {
-        if (this.editMode) return;
-        e.preventDefault();
-        el.setPointerCapture(e.pointerId);
-        pointers.add(e.pointerId);
-        el.classList.add('pressed');
-        bits.forEach((b) => this.setBit('touchMask', b, true));
-        this.haptic();
-      });
-
-      const release = (e) => {
-        if (!pointers.has(e.pointerId)) return;
-        pointers.delete(e.pointerId);
-        if (pointers.size === 0) {
-          el.classList.remove('pressed');
-          bits.forEach((b) => this.setBit('touchMask', b, false));
-        }
-      };
-      el.addEventListener('pointerup', release);
-      el.addEventListener('pointercancel', release);
-    });
-
+    const overlay = document.getElementById('touchOverlay');
     const dpad = document.getElementById('touchDpad');
-    if (!dpad) return;
+    const btnEls = Array.from(document.querySelectorAll('[data-snes-bits]')).map((el) => ({
+      el,
+      bits: el.dataset.snesBits.split(',').map((n) => parseInt(n, 10))
+    }));
     const ind = {
       u: document.getElementById('dIndU'),
       d: document.getElementById('dIndD'),
       l: document.getElementById('dIndL'),
       r: document.getElementById('dIndR')
     };
-    let pid = null;
-    let cur = { u: false, d: false, l: false, r: false };
 
-    const apply = (u, d, l, r) => {
-      if (u !== cur.u) { this.setBit('touchMask', BTN.UP, u); ind.u?.classList.toggle('active', u); }
-      if (d !== cur.d) { this.setBit('touchMask', BTN.DOWN, d); ind.d?.classList.toggle('active', d); }
-      if (l !== cur.l) { this.setBit('touchMask', BTN.LEFT, l); ind.l?.classList.toggle('active', l); }
-      if (r !== cur.r) { this.setBit('touchMask', BTN.RIGHT, r); ind.r?.classList.toggle('active', r); }
-      cur = { u, d, l, r };
-    };
+    const mousePointers = new Map(); // pointerId -> { x, y } for desktop mouse fallback
+    let dpadTouchId = null;
 
-    const evalPoint = (x, y) => {
-      const rect = dpad.getBoundingClientRect();
-      const dx = x - (rect.left + rect.width / 2);
-      const dy = y - (rect.top + rect.height / 2);
-      if (Math.hypot(dx, dy) < 12) { apply(false, false, false, false); return; }
-      const ang = Math.atan2(dy, dx) * (180 / Math.PI);
-      apply(
-        ang < -22.5 && ang > -157.5,
-        ang > 22.5 && ang < 157.5,
-        ang > 112.5 || ang < -112.5,
-        ang > -67.5 && ang < 67.5
-      );
-    };
-
-    dpad.addEventListener('pointerdown', (e) => {
+    const recomputePoints = (points, isNewTouch = false) => {
       if (this.editMode) return;
-      e.preventDefault();
-      pid = e.pointerId;
-      dpad.setPointerCapture(e.pointerId);
-      evalPoint(e.clientX, e.clientY);
-      this.haptic();
-    });
-    dpad.addEventListener('pointermove', (e) => {
-      if (e.pointerId !== pid || this.editMode) return;
-      e.preventDefault();
-      evalPoint(e.clientX, e.clientY);
-    });
-    const end = (e) => {
-      if (e.pointerId !== pid) return;
-      pid = null;
-      apply(false, false, false, false);
+      let mask = 0;
+      let u = false, d = false, l = false, r = false;
+      const pressedEls = new Set();
+
+      const dpadRect = dpad ? dpad.getBoundingClientRect() : null;
+      const btnRects = btnEls.map((b) => ({ ...b, rect: b.el.getBoundingClientRect() }));
+
+      // Check if tracked dpad finger is still present
+      if (dpadTouchId !== null && !points.some((p) => p.id === dpadTouchId)) {
+        dpadTouchId = null;
+      }
+
+      for (const pt of points) {
+        let handledByDpad = false;
+        if (dpadRect && dpadRect.width > 0) {
+          const cx = dpadRect.left + dpadRect.width / 2;
+          const cy = dpadRect.top + dpadRect.height / 2;
+          const dx = pt.x - cx;
+          const dy = pt.y - cy;
+          const dist = Math.hypot(dx, dy);
+          const inDpadZone = (pt.id === dpadTouchId)
+            ? dist < dpadRect.width * 1.15
+            : (pt.x >= dpadRect.left - 18 && pt.x <= dpadRect.right + 18 &&
+               pt.y >= dpadRect.top - 18 && pt.y <= dpadRect.bottom + 18);
+
+          if (inDpadZone) {
+            if (dpadTouchId === null) dpadTouchId = pt.id;
+            handledByDpad = true;
+            if (dist >= 10) {
+              const ang = Math.atan2(dy, dx) * (180 / Math.PI);
+              if (ang < -22.5 && ang > -157.5) u = true;
+              if (ang > 22.5 && ang < 157.5) d = true;
+              if (ang > 112.5 || ang < -112.5) l = true;
+              if (ang > -67.5 && ang < 67.5) r = true;
+            }
+          }
+        }
+        if (handledByDpad) continue;
+
+        // Check all face/shoulder/menu buttons with forgiving 10px margin (supports rolling thumb Y+B!)
+        for (const b of btnRects) {
+          if (b.rect.width === 0) continue;
+          const pad = 10;
+          if (
+            pt.x >= b.rect.left - pad &&
+            pt.x <= b.rect.right + pad &&
+            pt.y >= b.rect.top - pad &&
+            pt.y <= b.rect.bottom + pad
+          ) {
+            pressedEls.add(b.el);
+            for (const bit of b.bits) mask |= (1 << bit);
+          }
+        }
+      }
+
+      if (u) mask |= (1 << BTN.UP);
+      if (d) mask |= (1 << BTN.DOWN);
+      if (l) mask |= (1 << BTN.LEFT);
+      if (r) mask |= (1 << BTN.RIGHT);
+
+      ind.u?.classList.toggle('active', u);
+      ind.d?.classList.toggle('active', d);
+      ind.l?.classList.toggle('active', l);
+      ind.r?.classList.toggle('active', r);
+      for (const b of btnEls) b.el.classList.toggle('pressed', pressedEls.has(b.el));
+
+      const addedBits = mask & ~this.touchMask;
+      if (mask !== this.touchMask) {
+        this.touchMask = mask;
+        this.emitMask(0);
+        if (isNewTouch || addedBits) this.haptic();
+      }
     };
-    dpad.addEventListener('pointerup', end);
-    dpad.addEventListener('pointercancel', end);
+
+    if (overlay) {
+      const handleTouch = (e, isNew = false) => {
+        if (this.editMode) return;
+        if (e.cancelable) e.preventDefault();
+        const pts = [];
+        for (let i = 0; i < e.touches.length; i++) {
+          const t = e.touches[i];
+          pts.push({ id: t.identifier, x: t.clientX, y: t.clientY });
+        }
+        recomputePoints(pts, isNew);
+      };
+
+      overlay.addEventListener('touchstart', (e) => handleTouch(e, true), { passive: false });
+      overlay.addEventListener('touchmove', (e) => handleTouch(e, false), { passive: false });
+      overlay.addEventListener('touchend', (e) => handleTouch(e, false), { passive: false });
+      overlay.addEventListener('touchcancel', (e) => handleTouch(e, false), { passive: false });
+
+      // Desktop mouse / stylus fallback (ignore touch pointers so they don't double-fire)
+      const syncMouse = (isNew = false) => {
+        const pts = Array.from(mousePointers.entries()).map(([id, p]) => ({ id, x: p.x, y: p.y }));
+        recomputePoints(pts, isNew);
+      };
+      overlay.addEventListener('pointerdown', (e) => {
+        if (e.pointerType === 'touch' || this.editMode) return;
+        e.preventDefault();
+        mousePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+        syncMouse(true);
+      });
+      window.addEventListener('pointermove', (e) => {
+        if (e.pointerType === 'touch' || !mousePointers.has(e.pointerId)) return;
+        mousePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+        syncMouse(false);
+      });
+      const endMouse = (e) => {
+        if (e.pointerType === 'touch' || !mousePointers.has(e.pointerId)) return;
+        mousePointers.delete(e.pointerId);
+        syncMouse(false);
+      };
+      window.addEventListener('pointerup', endMouse);
+      window.addEventListener('pointercancel', endMouse);
+    }
   }
 
   initLayoutEditor(onSave) {

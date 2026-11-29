@@ -1,8 +1,8 @@
-// GSNES Unified Games Folder Manager
+// GSNES Unified Games Folder & Persistent Android Storage Manager
 // Supports:
-// 1. Native Android APK (Capacitor Plugin 'GsnesFolder' via Storage Access Framework: auto-scan + copy/move)
+// 1. Native Android APK (Capacitor Plugin 'GsnesFolder': SAF Games Folder + Persistent App Data dir)
 // 2. Desktop Chrome/Edge (File System Access API: link local folder + auto-scan)
-// 3. Fallback PWA / iOS (standard file picker)
+// 3. Fallback PWA / iOS (standard file picker + Persistent Storage API)
 
 const ROM_EXT = /\.(sfc|smc|zip|fig|swc)$/i;
 
@@ -10,14 +10,14 @@ function getNativePlugin() {
   return window.Capacitor?.Plugins?.GsnesFolder || null;
 }
 
-function base64ToUint8(b64) {
+export function base64ToUint8(b64) {
   const bin = atob(b64);
   const out = new Uint8Array(bin.length);
   for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
   return out;
 }
 
-function uint8ToBase64(bytes) {
+export function uint8ToBase64(bytes) {
   let bin = '';
   const chunk = 0x8000;
   for (let i = 0; i < bytes.length; i += chunk) {
@@ -40,6 +40,52 @@ class FolderManager {
 
   hasFolderSupport() {
     return this.mode === 'android' || this.mode === 'desktop';
+  }
+
+  async getStorageInfo() {
+    const native = getNativePlugin();
+    if (native?.getStorageInfo) {
+      try { return await native.getStorageInfo(); } catch (_) {}
+    }
+    let persisted = false;
+    try {
+      if (navigator.storage?.persisted) persisted = await navigator.storage.persisted();
+    } catch (_) {}
+    return { dataPath: persisted ? 'Armazenamento Persistente do Navegador' : 'Cache Local do Navegador', hasFolder: !!this.pcDirHandle, persisted };
+  }
+
+  async requestPersistentStorage() {
+    const native = getNativePlugin();
+    if (native?.requestStoragePermission) {
+      try { await native.requestStoragePermission(); } catch (_) {}
+    }
+    let persisted = false;
+    try {
+      if (navigator.storage?.persist) persisted = await navigator.storage.persist();
+    } catch (_) {}
+    return persisted || !!native;
+  }
+
+  async saveAppData(key, obj) {
+    const native = getNativePlugin();
+    if (!native?.saveAppData) return false;
+    try {
+      await native.saveAppData({ key, value: JSON.stringify(obj) });
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  async loadAppData(key) {
+    const native = getNativePlugin();
+    if (!native?.loadAppData) return null;
+    try {
+      const res = await native.loadAppData({ key });
+      return res?.value ? JSON.parse(res.value) : null;
+    } catch (_) {
+      return null;
+    }
   }
 
   async pickFolder() {
@@ -90,7 +136,6 @@ class FolderManager {
     return [];
   }
 
-  // Copy or move a manually selected ROM into the official GSNES games folder
   async storeInFolder(file, move = false) {
     const native = getNativePlugin();
     if (native) {

@@ -1,10 +1,12 @@
 package com.gsnes.mobile;
 
+import android.Manifest;
 import android.app.Activity;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.net.Uri;
+import android.os.Build;
 import android.util.Base64;
 
 import androidx.activity.result.ActivityResult;
@@ -17,13 +19,30 @@ import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.ActivityCallback;
 import com.getcapacitor.annotation.CapacitorPlugin;
+import com.getcapacitor.annotation.Permission;
+import com.getcapacitor.annotation.PermissionCallback;
 
 import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
 import java.util.Locale;
 
-@CapacitorPlugin(name = "GsnesFolder")
+@CapacitorPlugin(
+    name = "GsnesFolder",
+    permissions = {
+        @Permission(
+            alias = "storage",
+            strings = {
+                Manifest.permission.READ_EXTERNAL_STORAGE,
+                Manifest.permission.WRITE_EXTERNAL_STORAGE
+            }
+        )
+    }
+)
 public class GsnesFolderPlugin extends Plugin {
     private static final String PREFS = "gsnes_folder_prefs";
     private static final String KEY_URI = "tree_uri";
@@ -32,6 +51,101 @@ public class GsnesFolderPlugin extends Plugin {
         SharedPreferences sp = getContext().getSharedPreferences(PREFS, Context.MODE_PRIVATE);
         String s = sp.getString(KEY_URI, null);
         return s != null ? Uri.parse(s) : null;
+    }
+
+    private File getPersistentDataDir() {
+        File base = getContext().getExternalFilesDir("GSNES");
+        if (base == null) base = new File(getContext().getFilesDir(), "GSNES");
+        if (!base.exists()) base.mkdirs();
+        return base;
+    }
+
+    private String sanitizeKey(String key) {
+        return key.replaceAll("[^a-zA-Z0-9._-]", "_");
+    }
+
+    @PluginMethod
+    public void getStorageInfo(PluginCall call) {
+        File dir = getPersistentDataDir();
+        Uri treeUri = getSavedTreeUri();
+        JSObject ret = new JSObject();
+        ret.put("dataPath", dir.getAbsolutePath());
+        ret.put("hasFolder", treeUri != null);
+        ret.put("sdkInt", Build.VERSION.SDK_INT);
+        call.resolve(ret);
+    }
+
+    @PluginMethod
+    public void requestStoragePermission(PluginCall call) {
+        if (Build.VERSION.SDK_INT >= 33) {
+            // Android 13+: App persistent external files dir needs no runtime permission;
+            // user-visible folders use Storage Access Framework (pickFolder).
+            JSObject ret = new JSObject();
+            ret.put("granted", true);
+            ret.put("dataPath", getPersistentDataDir().getAbsolutePath());
+            call.resolve(ret);
+            return;
+        }
+        requestPermissionForAlias("storage", call, "onStoragePermResult");
+    }
+
+    @PermissionCallback
+    private void onStoragePermResult(PluginCall call) {
+        JSObject ret = new JSObject();
+        ret.put("granted", true);
+        ret.put("dataPath", getPersistentDataDir().getAbsolutePath());
+        call.resolve(ret);
+    }
+
+    // Save JSON or base64 data into persistent Android storage (NEVER cleared as cache!)
+    @PluginMethod
+    public void saveAppData(PluginCall call) {
+        String key = call.getString("key");
+        String value = call.getString("value");
+        if (key == null || value == null) {
+            call.reject("Chave ou valor ausente.");
+            return;
+        }
+        try {
+            File target = new File(getPersistentDataDir(), sanitizeKey(key));
+            try (FileOutputStream fos = new FileOutputStream(target)) {
+                fos.write(value.getBytes(StandardCharsets.UTF_8));
+            }
+            JSObject ret = new JSObject();
+            ret.put("ok", true);
+            ret.put("path", target.getAbsolutePath());
+            call.resolve(ret);
+        } catch (Exception e) {
+            call.reject("Erro ao salvar dados persistentes: " + e.getMessage());
+        }
+    }
+
+    @PluginMethod
+    public void loadAppData(PluginCall call) {
+        String key = call.getString("key");
+        if (key == null) {
+            call.reject("Chave ausente.");
+            return;
+        }
+        try {
+            File target = new File(getPersistentDataDir(), sanitizeKey(key));
+            JSObject ret = new JSObject();
+            if (!target.exists()) {
+                ret.put("value", (Object) null);
+                call.resolve(ret);
+                return;
+            }
+            try (FileInputStream fis = new FileInputStream(target);
+                 ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+                byte[] buf = new byte[16384];
+                int n;
+                while ((n = fis.read(buf)) > 0) out.write(buf, 0, n);
+                ret.put("value", out.toString("UTF-8"));
+            }
+            call.resolve(ret);
+        } catch (Exception e) {
+            call.reject("Erro ao carregar dados persistentes: " + e.getMessage());
+        }
     }
 
     @PluginMethod

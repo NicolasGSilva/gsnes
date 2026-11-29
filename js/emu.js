@@ -374,6 +374,14 @@ export class GsnesEmulator {
 
     if (ran > 0) {
       this.renderFrame();
+      this._fpsFrames = (this._fpsFrames || 0) + ran;
+      this._fpsLast = this._fpsLast || now;
+      if (now - this._fpsLast >= 500) {
+        const fps = Math.round((this._fpsFrames * 1000) / (now - this._fpsLast));
+        this._fpsFrames = 0;
+        this._fpsLast = now;
+        this.onFps?.(fps);
+      }
       this.playSecAcc += dt / 1000;
       this.sramDirtyTimer += dt / 1000;
       if (this.sramDirtyTimer >= 10) {
