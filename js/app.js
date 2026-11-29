@@ -730,10 +730,11 @@ $('btnCloseMenu').addEventListener('click', () => { sfx.play('back'); $('modalMe
 $('btnOpenGeneral').addEventListener('click', () => {
   $('modalMenu').classList.add('hidden');
   sfx.play('select');
+  selectSettingsCat('video');
   applyAllSettings();
   $('modalGeneral').classList.remove('hidden');
 });
-$('btnCloseGeneral').addEventListener('click', () => { sfx.play('back'); $('modalGeneral').classList.add('hidden'); });
+$('btnCloseGeneral').addEventListener('click', () => { input.cancelCapture(); sfx.play('back'); $('modalGeneral').classList.add('hidden'); });
 
 // General Settings Controls
 document.querySelectorAll('#genCore .seg-btn').forEach((b) => b.addEventListener('click', () => { sfx.play('move'); patchGeneralSettings({ core: b.dataset.val }); }));
@@ -1266,7 +1267,7 @@ async function scanLinkedFolder(silent = false) {
 }
 
 $('btnFolder').addEventListener('click', async () => {
-  $('modalMenu').classList.add('hidden');
+  $('modalGeneral').classList.add('hidden');
   try {
     if ((folderManager.mode === 'desktop' && !folderManager.pcDirHandle) ||
         (folderManager.mode === 'android' && !folderManager.folderName)) {
