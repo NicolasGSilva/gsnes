@@ -1,6 +1,6 @@
 # GSNES — Console Super Nintendo Portátil
 
-[![Versão](https://img.shields.io/badge/versão-0.8.1-22c55e?style=flat-square)](#histórico-de-versões)
+[![Versão](https://img.shields.io/badge/versão-0.8.2-22c55e?style=flat-square)](#histórico-de-versões)
 [![Plataformas](https://img.shields.io/badge/plataformas-Android%20APK%20%7C%20PWA%20%7C%20iOS%20%7C%20Desktop-3b82f6?style=flat-square)](#como-usar)
 
 O **GSNES** é um console portátil completo de **Super Nintendo (SNES)** construído em **WebAssembly (C/C++ compilado com Emscripten)**, rodando 100% localmente no dispositivo (sem depender de servidores externos para emulação), disponível como **PWA** (iOS, Android e Desktop) e **APK nativo para Android** via Capacitor.

@@ -7,6 +7,12 @@ class UISounds {
     this.theme = 'aurora360';
     this.customClips = {}; // { move, select, back, guide, boot } -> AudioBuffer or dataURL
     this.decodedCache = {};
+    if (typeof window !== 'undefined') {
+      const wake = () => this.unlock();
+      window.addEventListener('pointerdown', wake, { passive: true });
+      window.addEventListener('touchstart', wake, { passive: true });
+      window.addEventListener('keydown', wake, { passive: true });
+    }
   }
 
   unlock() {
@@ -15,8 +21,9 @@ class UISounds {
       if (AC) this.ctx = new AC();
     }
     if (this.ctx && this.ctx.state === 'suspended') {
-      this.ctx.resume().catch(() => {});
+      return this.ctx.resume().catch(() => {});
     }
+    return Promise.resolve();
   }
 
   setCustomClips(clips) {
@@ -37,7 +44,7 @@ class UISounds {
       }
       const src = this.ctx.createBufferSource();
       const gain = this.ctx.createGain();
-      gain.gain.value = 0.55;
+      gain.gain.value = 0.7;
       src.buffer = buf;
       src.connect(gain);
       gain.connect(this.ctx.destination);
@@ -50,8 +57,19 @@ class UISounds {
 
   play(name) {
     if (!this.enabled) return;
-    this.unlock();
-    if (!this.ctx || this.ctx.state !== 'running') return;
+    const p = this.unlock();
+    if (!this.ctx) return;
+    if (this.ctx.state !== 'running') {
+      p.then(() => {
+        if (this.ctx && this.ctx.state === 'running') this._playNow(name);
+      });
+      return;
+    }
+    this._playNow(name);
+  }
+
+  _playNow(name) {
+    if (!this.enabled || !this.ctx || this.ctx.state !== 'running') return;
 
     if (this.customClips?.[name]) {
       this.playCustom(name);
@@ -64,13 +82,14 @@ class UISounds {
       const osc = this.ctx.createOscillator();
       const flt = this.ctx.createBiquadFilter();
       const gain = this.ctx.createGain();
+      const boosted = Math.min(0.32, vol * 1.9);
       osc.type = type;
       osc.frequency.setValueAtTime(freq, now + delay);
       if (endFreq) osc.frequency.exponentialRampToValueAtTime(Math.max(20, endFreq), now + delay + dur);
       flt.type = 'lowpass';
       flt.frequency.setValueAtTime(filterFreq, now + delay);
       gain.gain.setValueAtTime(0.0001, now + delay);
-      gain.gain.linearRampToValueAtTime(vol, now + delay + 0.006);
+      gain.gain.linearRampToValueAtTime(boosted, now + delay + 0.006);
       gain.gain.exponentialRampToValueAtTime(0.0001, now + delay + dur);
       osc.connect(flt);
       flt.connect(gain);

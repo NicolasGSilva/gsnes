@@ -1,6 +1,6 @@
 {
   "name": "gsnes",
-  "version": "0.8.1",
+  "version": "0.8.2",
   "private": true,
   "description": "GSNES — Console SNES Portátil (WebAssembly + PWA + Android Capacitor APK)",
   "dependencies": {

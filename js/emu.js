@@ -18,12 +18,8 @@ function loadScriptOnce(src) {
 export class GsnesEmulator {
   constructor(canvas, onStats) {
     this.canvas = canvas;
-    this.ctx = canvas.getContext('2d', { alpha: false });
+    this.ctx = canvas.getContext('2d');
     this.ctx.imageSmoothingEnabled = false;
-    this.offscreen = document.createElement('canvas');
-    this.offscreen.width = 512;
-    this.offscreen.height = 480;
-    this.offCtx = this.offscreen.getContext('2d');
     this.imgData = null;
 
     this.cores = {};      // cached WASM instances by coreId
@@ -261,13 +257,11 @@ export class GsnesEmulator {
 
   captureThumbnail() {
     try {
-      const w = this.core._gsnes_get_video_w() || 256;
-      const h = this.core._gsnes_get_video_h() || 224;
       const tmp = document.createElement('canvas');
       tmp.width = 256; tmp.height = 224;
       const tctx = tmp.getContext('2d');
       tctx.imageSmoothingEnabled = false;
-      tctx.drawImage(this.offscreen, 0, 0, w, h, 0, 0, 256, 224);
+      tctx.drawImage(this.canvas, 0, 0, this.canvas.width, this.canvas.height, 0, 0, 256, 224);
       return tmp.toDataURL('image/jpeg', 0.78);
     } catch { return null; }
   }
@@ -309,18 +303,16 @@ export class GsnesEmulator {
     const h = this.core._gsnes_get_video_h();
     if (w <= 0 || h <= 0) return;
     const ptr = this.core._gsnes_get_video_ptr();
-    if (!this.imgData || this.imgData.width !== w || this.imgData.height !== h) {
-      this.imgData = this.offCtx.createImageData(w, h);
-    }
-    this.imgData.data.set(this.core.HEAPU8.subarray(ptr, ptr + w * h * 4));
-    this.offCtx.putImageData(this.imgData, 0, 0);
-
     if (this.canvas.width !== w || this.canvas.height !== h) {
       this.canvas.width = w;
       this.canvas.height = h;
+      this.imgData = null;
     }
-    this.ctx.imageSmoothingEnabled = (this.filter === 'smooth');
-    this.ctx.drawImage(this.offscreen, 0, 0, w, h, 0, 0, this.canvas.width, this.canvas.height);
+    if (!this.imgData || this.imgData.width !== w || this.imgData.height !== h) {
+      this.imgData = this.ctx.createImageData(w, h);
+    }
+    this.imgData.data.set(this.core.HEAPU8.subarray(ptr, ptr + w * h * 4));
+    this.ctx.putImageData(this.imgData, 0, 0);
   }
 
   loop(now) {

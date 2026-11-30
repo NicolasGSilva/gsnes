@@ -60,9 +60,9 @@ jobs:
           sed -i 's/<application /<application android:appCategory="game" android:isGame="true" android:requestLegacyExternalStorage="true" /' "$MANIFEST"
           sed -i '/<\/manifest>/i \    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />\n    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="32" />' "$MANIFEST"
 
-          # Set Semantic Version 0.8.1 in build.gradle
-          sed -i 's/versionCode 1/versionCode 9/' android/app/build.gradle
-          sed -i 's/versionName "1.0"/versionName "0.8.1"/' android/app/build.gradle
+          # Set Semantic Version 0.8.2 in build.gradle
+          sed -i 's/versionCode 1/versionCode 10/' android/app/build.gradle
+          sed -i 's/versionName "1.0"/versionName "0.8.2"/' android/app/build.gradle
 
           PKG_DIR="android/app/src/main/java/com/gsnes/mobile"
           mkdir -p "$PKG_DIR"
@@ -145,7 +145,7 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: latest
-          name: GSNES v0.8.1 Android APK (Latest)
-          body: "Download direto do APK oficial do GSNES v0.8.1 para Android (Assinatura permanente para atualizações sem desinstalar + Confirmação ao voltar + Configurações Gerais corrigidas + Tela limpa sem símbolo flutuante)."
+          name: GSNES v0.8.2 Android APK (Latest)
+          body: "Download direto do APK oficial do GSNES v0.8.2 para Android (Correção da tela preta no vídeo + Sons do menu corrigidos + Atualização direta sem desinstalar)."
           files: GSNES.apk
           make_latest: true
