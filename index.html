@@ -267,9 +267,9 @@
           <div class="opt-row">
             <span>Formato dos Botões</span>
             <div class="seg-group" id="segBtnStyle">
-              <button class="seg-btn active" data-val="nintendo" type="button">Nintendo</button>
-              <button class="seg-btn" data-val="xbox" type="button">Xbox</button>
-              <button class="seg-btn" data-val="playstation" type="button">PS</button>
+              <button class="seg-btn active" data-val="nintendo" type="button">Clássico</button>
+              <button class="seg-btn" data-val="xbox" type="button">Moderno</button>
+              <button class="seg-btn" data-val="playstation" type="button">Símbolos</button>
             </div>
           </div>
           <div class="opt-row">
@@ -298,7 +298,7 @@
       <div id="catUi" class="cat-pane hidden">
         <div class="opt-row">
           <span>Tema / Interface</span>
-          <button id="btnOpenTheme" class="seg-btn active" type="button"><span id="lblCurrentTheme">Aurora 360</span></button>
+          <button id="btnOpenTheme" class="seg-btn active" type="button"><span id="lblCurrentTheme">Aurora Classic</span></button>
         </div>
 
         <div class="opt-row">
@@ -355,8 +355,13 @@
         </div>
         <input id="backupFileInput" type="file" accept=".json,application/json" hidden />
 
+        <button id="btnOpenAbout" class="menu-row" type="button">
+          <span>ℹ️ Sobre, Privacidade &amp; Licenças</span>
+          <small>v1.0.0</small>
+        </button>
+
         <div class="cloud-help" style="text-align:center;margin-top:4px;">
-          GSNES <strong>v0.8.2</strong> &mdash; Armazenamento Persistente Ativo
+          GSNES <strong>v1.0.0</strong> &mdash; 100% Gratuito &amp; Sem Anúncios
         </div>
       </div>
 
@@ -673,6 +678,49 @@
 
       <div class="modal-actions">
         <button id="btnCloseCloud" class="btn btn-primary" type="button">Fechar</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- First-Run Onboarding Modal -->
+  <div id="modalOnboarding" class="modal-backdrop hidden">
+    <div class="modal-card">
+      <h2>🎮 Bem-vindo ao GSNES v1.0.0</h2>
+      <p style="margin:0;font-size:13px;color:var(--muted);line-height:1.5;">
+        Seu console portátil 16-bit offline, 100% gratuito e sem anúncios. Comece em 3 passos:
+      </p>
+      <div class="cloud-config" style="gap:10px;">
+        <div class="cloud-help"><strong>1. Adicione seus jogos:</strong> toque no botão <code>+</code> no topo para importar arquivos <code>.sfc</code>, <code>.smc</code> ou <code>.zip</code>, ou vincule uma pasta em <em>Configurações → Dados</em>.</div>
+        <div class="cloud-help"><strong>2. Personalize do seu jeito:</strong> escolha entre 5 interfaces, capas, wallpapers, formato dos botões e controles Touch, Teclado ou Bluetooth.</div>
+        <div class="cloud-help"><strong>3. Aviso Legal:</strong> o GSNES <strong>não inclui jogos ou ROMs</strong>. Utilize apenas suas próprias cópias legais ou jogos homebrew gratuitos.</div>
+      </div>
+      <div class="modal-actions">
+        <button id="btnFinishOnboarding" class="btn btn-primary" type="button">Começar a Jogar</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- About, Privacy Policy & Open-Source Licenses Modal -->
+  <div id="modalAbout" class="modal-backdrop hidden">
+    <div class="modal-card">
+      <h2>ℹ️ Sobre o GSNES v1.0.0</h2>
+      <div class="cloud-config" style="gap:8px;">
+        <div class="cloud-help">
+          <strong>GSNES</strong> é um projeto gratuito, sem anúncios e 100% offline voltado à preservação e uso pessoal. Nenhuma ROM ou BIOS é distribuída com este aplicativo.
+        </div>
+        <div class="cloud-help">
+          <strong>Privacidade:</strong> nenhum dado pessoal é coletado ou enviado a servidores.
+          <a href="./privacy.html" target="_blank" rel="noopener">Ler Política de Privacidade</a>.
+        </div>
+        <div class="cloud-help">
+          <strong>Licenças Open-Source:</strong><br/>
+          &bull; <strong>Snes9x (2010 &amp; 1.63):</strong> Snes9x Non-Commercial License (uso gratuito, não comercial)<br/>
+          &bull; <strong>Libretro API:</strong> MIT License<br/>
+          &bull; <strong>Capacitor &amp; Emscripten:</strong> MIT / NCSA License
+        </div>
+      </div>
+      <div class="modal-actions">
+        <button id="btnCloseAbout" class="btn btn-primary" type="button">Fechar</button>
       </div>
     </div>
   </div>

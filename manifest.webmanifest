@@ -1,7 +1,7 @@
 {
-  "name": "GSNES — Console SNES Portátil",
+  "name": "GSNES — Console Portátil 16-bit",
   "short_name": "GSNES",
-  "description": "Console portátil SNES com perfis de usuário, biblioteca estilo Xbox 360 Aurora, capas automáticas e núcleo Snes9x em WebAssembly.",
+  "description": "Console portátil 16-bit em WebAssembly com perfis de usuário, 5 interfaces personalizáveis, capas automáticas, controles multi-touch/Bluetooth e armazenamento offline.",
   "start_url": "./index.html",
   "display": "standalone",
   "orientation": "any",

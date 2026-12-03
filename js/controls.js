@@ -66,7 +66,7 @@ export const DEFAULT_GP_MAP = {
 
 export const BUTTON_STYLES = {
   nintendo: {
-    label: 'Nintendo',
+    label: 'Clássico',
     x: { txt: 'X', sub: '' },
     y: { txt: 'Y', sub: '' },
     a: { txt: 'A', sub: '' },
@@ -74,7 +74,7 @@ export const BUTTON_STYLES = {
     l: 'L', r: 'R', combo: 'Y+B'
   },
   xbox: {
-    label: 'Xbox',
+    label: 'Moderno',
     x: { txt: 'Y', sub: '' },
     y: { txt: 'X', sub: '' },
     a: { txt: 'B', sub: '' },
@@ -82,7 +82,7 @@ export const BUTTON_STYLES = {
     l: 'LB', r: 'RB', combo: 'X+A'
   },
   playstation: {
-    label: 'PlayStation',
+    label: 'Símbolos',
     x: { txt: '△', sub: '' },
     y: { txt: '□', sub: '' },
     a: { txt: '○', sub: '' },
@@ -433,11 +433,31 @@ export class InputController {
   }
 
   startGamepadPoll() {
+    window.addEventListener('gamepadconnected', () => {
+      this.hasPhysicalGamepad = true;
+      document.body.classList.add('gamepad-active');
+    });
+    window.addEventListener('gamepaddisconnected', () => {
+      const remaining = navigator.getGamepads ? Array.from(navigator.getGamepads()).filter(Boolean) : [];
+      if (remaining.length === 0) {
+        this.hasPhysicalGamepad = false;
+        this.gpMasks = [0, 0];
+        this.emitMask(0);
+        this.emitMask(1);
+        document.body.classList.remove('gamepad-active');
+      }
+    });
+
+    const DEADZONE = 0.38;
     const poll = () => {
       requestAnimationFrame(poll);
       const rawPads = navigator.getGamepads ? Array.from(navigator.getGamepads()).filter(Boolean) : [];
       if (rawPads.length !== this.connectedPads) {
         this.connectedPads = rawPads.length;
+        if (rawPads.length === 0 && this.hasPhysicalGamepad) {
+          this.hasPhysicalGamepad = false;
+          document.body.classList.remove('gamepad-active');
+        }
         this.onPadCountChange?.(rawPads.length);
       }
       if (rawPads.length === 0) return;
@@ -459,28 +479,42 @@ export class InputController {
       // Process Player 1 (port 0) and Player 2 (port 1)
       for (let port = 0; port < Math.min(2, rawPads.length); port++) {
         const gp = rawPads[port];
-        const pressed = (i) => !!(gp.buttons[i] && gp.buttons[i].pressed);
+        const pressed = (i) => !!(gp.buttons[i] && (gp.buttons[i].pressed || gp.buttons[i].value > 0.5));
         const axX = gp.axes[0] || 0;
         const axY = gp.axes[1] || 0;
 
         if (port === 0) {
-          const anyBtn = gp.buttons.some((b) => b.pressed) || Math.abs(axX) > 0.4 || Math.abs(axY) > 0.4;
+          const anyBtn = gp.buttons.some((b) => b.pressed) || Math.abs(axX) > DEADZONE || Math.abs(axY) > DEADZONE;
           if (anyBtn && !this.hasPhysicalGamepad) {
             this.hasPhysicalGamepad = true;
             document.body.classList.add('gamepad-active');
           }
 
-          const guideNow = pressed(16) || (pressed(6) && pressed(7));
+          const l2 = pressed(6);
+          const r2 = pressed(7);
+          const guideNow = pressed(16) || (l2 && r2);
           if (guideNow && !this.prevGpButtons.guide && this.inGame) this.onGuide?.();
           this.prevGpButtons.guide = guideNow;
+
+          // L2 = Hold Rewind, R2 = Hold Fast-Forward (when not pressing both for Guide)
+          if (this.inGame && !guideNow) {
+            if (l2 !== !!this.prevGpButtons.rew) {
+              this.prevGpButtons.rew = l2;
+              this.onRewind?.(l2);
+            }
+            if (r2 !== !!this.prevGpButtons.ff) {
+              this.prevGpButtons.ff = r2;
+              this.onFastForward?.(r2);
+            }
+          }
 
           if (!this.inGame) {
             const now = performance.now();
             if (now - this.lastNavTime > 170) {
-              if (axX < -0.5 || pressed(14)) { this.onNav?.('left'); this.lastNavTime = now; }
-              else if (axX > 0.5 || pressed(15)) { this.onNav?.('right'); this.lastNavTime = now; }
-              else if (axY < -0.5 || pressed(12)) { this.onNav?.('up'); this.lastNavTime = now; }
-              else if (axY > 0.5 || pressed(13)) { this.onNav?.('down'); this.lastNavTime = now; }
+              if (axX < -DEADZONE || pressed(14)) { this.onNav?.('left'); this.lastNavTime = now; }
+              else if (axX > DEADZONE || pressed(15)) { this.onNav?.('right'); this.lastNavTime = now; }
+              else if (axY < -DEADZONE || pressed(12)) { this.onNav?.('up'); this.lastNavTime = now; }
+              else if (axY > DEADZONE || pressed(13)) { this.onNav?.('down'); this.lastNavTime = now; }
             }
             if (pressed(0) && !this.prevGpButtons.a) this.onNav?.('ok');
             if (pressed(1) && !this.prevGpButtons.b) this.onNav?.('back');
@@ -494,10 +528,10 @@ export class InputController {
         for (const [bitStr, gpIdx] of Object.entries(this.gpMap)) {
           if (pressed(gpIdx)) m |= (1 << Number(bitStr));
         }
-        if (axY < -0.4) m |= (1 << BTN.UP);
-        if (axY > 0.4) m |= (1 << BTN.DOWN);
-        if (axX < -0.4) m |= (1 << BTN.LEFT);
-        if (axX > 0.4) m |= (1 << BTN.RIGHT);
+        if (axY < -DEADZONE) m |= (1 << BTN.UP);
+        if (axY > DEADZONE) m |= (1 << BTN.DOWN);
+        if (axX < -DEADZONE) m |= (1 << BTN.LEFT);
+        if (axX > DEADZONE) m |= (1 << BTN.RIGHT);
 
         if (m !== this.gpMasks[port]) {
           this.gpMasks[port] = m;

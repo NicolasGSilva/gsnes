@@ -1,7 +1,8 @@
-const CACHE_NAME = 'gsnes-v11';
+const CACHE_NAME = 'gsnes-v12';
 const ASSETS = [
   './',
   './index.html',
+  './privacy.html',
   './manifest.webmanifest',
   './icon.svg',
   './css/gsnes.css',

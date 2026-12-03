@@ -17,14 +17,24 @@ if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
   window.addEventListener('load', () => navigator.serviceWorker.register('./sw.js').catch(() => {}));
 }
 
+// Desktop Zoom-Lock: prevents accidental Chrome/touchpad pinch-zoom or Ctrl+Scroll during gameplay
+window.addEventListener('wheel', (e) => { if (e.ctrlKey) e.preventDefault(); }, { passive: false });
+window.addEventListener('gesturestart', (e) => e.preventDefault(), { passive: false });
+window.addEventListener('gesturechange', (e) => e.preventDefault(), { passive: false });
+window.addEventListener('keydown', (e) => {
+  if ((e.ctrlKey || e.metaKey) && ['+', '-', '=', 'NumpadAdd', 'NumpadSubtract'].includes(e.key)) {
+    e.preventDefault();
+  }
+});
+
 const AVATARS = ['🎮', '🍄', '⭐', '🔥', '🦖', '🦊', '👾', '🏆', '💎', '⚡', '🌸', '🐱'];
 
 const THEMES = [
-  { id: 'aurora360', name: 'Aurora 360', short: '360', color: '#22c55e', desc: 'Cover Flow 3D estilo Xbox 360 desbloqueado + sons metálicos' },
-  { id: 'switch', name: 'Switch', short: 'SW', color: '#00d4ff', desc: 'Capas quadradas, moldura ciano pulsante e cliques Nintendo' },
-  { id: 'ps5', name: 'PS5', short: 'PS5', color: '#3b82f6', desc: 'Barra superior compacta, arte em tela cheia e sons suaves' },
-  { id: 'steamdeck', name: 'Steam Deck', short: 'SD', color: '#1a9fff', desc: 'Cartões Big Picture com brilho azul e sons táteis' },
-  { id: 'xboxseries', name: 'Xbox Series', short: 'XSX', color: '#107c10', desc: 'Bloco principal destacado na base + Menu Guia em gaveta lateral' }
+  { id: 'aurora360', name: 'Aurora Classic', short: 'AC', color: '#22c55e', desc: 'Cover Flow 3D com brilho metálico e sons clássicos' },
+  { id: 'switch', name: 'Neon Handheld', short: 'NH', color: '#00d4ff', desc: 'Capas quadradas, moldura ciano pulsante e cliques nítidos' },
+  { id: 'ps5', name: 'Horizon Glass', short: 'HG', color: '#3b82f6', desc: 'Barra superior compacta, arte em tela cheia e sons suaves' },
+  { id: 'steamdeck', name: 'Deck Dark', short: 'DD', color: '#1a9fff', desc: 'Cartões amplos com destaque azul e sons táteis' },
+  { id: 'xboxseries', name: 'Series Blade', short: 'SB', color: '#107c10', desc: 'Bloco principal destacado na base + Menu Guia lateral' }
 ];
 
 const state = {
@@ -1696,12 +1706,29 @@ $('btnConfirmQuitApp').addEventListener('click', async () => {
   await folderManager.exitApp();
 });
 
+// =========================================================================
+// ABOUT, LICENSES & FIRST-RUN ONBOARDING (v1.0.0)
+// =========================================================================
+$('btnOpenAbout').addEventListener('click', () => {
+  sfx.play('select');
+  $('modalAbout').classList.remove('hidden');
+});
+$('btnCloseAbout').addEventListener('click', () => {
+  sfx.play('back');
+  $('modalAbout').classList.add('hidden');
+});
+$('btnFinishOnboarding').addEventListener('click', () => {
+  sfx.play('select');
+  localStorage.setItem('gsnes_onboarded_v1', '1');
+  $('modalOnboarding').classList.add('hidden');
+});
+
 window.addEventListener('gsnesBack', () => {
   // 1. Close any open modal first
   const modals = [
-    'modalConfirmQuitApp', 'modalConfirmExit', 'modalCheats', 'modalAchievements',
-    'modalEditGame', 'modalTheme', 'modalCloud', 'modalGeneral', 'modalMenu',
-    'modalCrop', 'modalProfile'
+    'modalConfirmQuitApp', 'modalConfirmExit', 'modalAbout', 'modalOnboarding',
+    'modalCheats', 'modalAchievements', 'modalEditGame', 'modalTheme',
+    'modalCloud', 'modalGeneral', 'modalMenu', 'modalCrop', 'modalProfile'
   ];
   for (const id of modals) {
     const el = $(id);
@@ -1734,6 +1761,9 @@ async function boot() {
   state.profiles = await db.getProfiles();
   renderProfiles();
   showScreen('profiles');
+  if (!localStorage.getItem('gsnes_onboarded_v1')) {
+    $('modalOnboarding').classList.remove('hidden');
+  }
 }
 
 boot();

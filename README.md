@@ -1,9 +1,10 @@
-# GSNES — Console Super Nintendo Portátil
+# GSNES — Console Portátil 16-bit
 
-[![Versão](https://img.shields.io/badge/versão-0.8.2-22c55e?style=flat-square)](#histórico-de-versões)
-[![Plataformas](https://img.shields.io/badge/plataformas-Android%20APK%20%7C%20PWA%20%7C%20iOS%20%7C%20Desktop-3b82f6?style=flat-square)](#como-usar)
+[![Versão](https://img.shields.io/badge/versão-1.0.0-22c55e?style=flat-square)](#histórico-de-versões)
+[![Plataformas](https://img.shields.io/badge/plataformas-Android%20APK%2FAAB%20%7C%20PWA%20%7C%20iOS%20%7C%20Desktop-3b82f6?style=flat-square)](#como-usar)
+[![Privacidade](https://img.shields.io/badge/privacidade-100%25%20offline%20%7C%20sem%20anúncios-10b981?style=flat-square)](https://nicolasgsilva.github.io/gsnes/privacy.html)
 
-O **GSNES** é um console portátil completo de **Super Nintendo (SNES)** construído em **WebAssembly (C/C++ compilado com Emscripten)**, rodando 100% localmente no dispositivo (sem depender de servidores externos para emulação), disponível como **PWA** (iOS, Android e Desktop) e **APK nativo para Android** via Capacitor.
+O **GSNES** é um console portátil completo de **16-bit (SNES)** construído em **WebAssembly (C/C++ compilado com Emscripten)**, rodando **100% localmente e offline**, gratuito, sem anúncios e disponível como **PWA** (iOS, Android e Desktop) e **APK/AAB nativo para Android** via Capacitor.
 
 ---
 
@@ -12,73 +13,65 @@ O **GSNES** é um console portátil completo de **Super Nintendo (SNES)** constr
 - **Emulação Dual-Core em WebAssembly (100% Offline):**
   - **Snes9x 2010 (Leve):** foco em 60 FPS estáveis e economia de bateria.
   - **Snes9x 1.63 (HD):** maior precisão de emulação para jogos exigentes.
-- **5 Interfaces Inspiradas em Consoles:**
-  - *Aurora 360*, *Switch*, *PS5*, *Steam Deck* e *Xbox Series*, cada uma com visual próprio, sons dedicados e suporte a Wallpaper personalizado.
+- **5 Interfaces Personalizáveis:**
+  - *Aurora Classic*, *Neon Handheld*, *Horizon Glass*, *Deck Dark* e *Series Blade*, cada uma com identidade visual própria, sons dedicados e suporte a Wallpaper personalizado.
 - **Controles Pro (Multi-Touch, Teclado e Bluetooth 2P):**
-  - Motor multi-touch simultâneo (suporta 3–4 dedos ao mesmo tempo e rolagem do polegar em `Y+B`/`A`/`X`).
-  - Formato de botões selecionável (**Nintendo**, **Xbox** ou **PlayStation**).
-  - Remapeamento completo de teclado e controles Bluetooth, suporte a **2 Jogadores locais**, **Auto-Run**, **Botão Combo (Y+B)**, **Vibração Tátil (Haptic)** e editor livre de posição/escala/opacidade.
-- **Recursos de Emulador Clássicos:**
+  - Motor multi-touch simultâneo (suporta 3–4 dedos ao mesmo tempo e rolagem do polegar).
+  - Formatos de botão selecionáveis (**Clássico**, **Moderno** e **Símbolos**).
+  - Remapeamento completo de teclado e controles Bluetooth, auto-ocultar/restaurar touch ao conectar/desconectar controle, gatilhos `L2`/`R2` para Rewind e Fast-Forward, **2 Jogadores locais**, **Auto-Run**, **Vibração Tátil (Haptic)** e editor livre de layout.
+- **Recursos Clássicos de Emulador:**
   - **Save States (6 slots com miniatura)** + **Quick Resume automático**.
-  - **Rewind (retroceder em tempo real)** e **Fast-Forward (2x / 3x)**.
-  - **Cheats nativos** (Game Genie & Pro Action Replay).
-  - **Patcher integrado** para ROM hacks (`.ips` e `.bps`).
-  - **Contador de FPS** opcional, filtros de tela (**Pixel**, **CRT**, **Suave**) e proporções (**4:3**, **16:9**, **Cheia**).
-  - **Configurações Gerais vs. Por Jogo**, além de **Sair Sem Salvar** com confirmação.
-- **Perfis, Conquistas & Nuvem:**
-  - Múltiplos perfis locais com recorte circular de foto da galeria.
-  - Sistema local de **Conquistas & Gamerscore**.
-  - **Minha Nuvem (OneDrive & Google Drive):** conecte sua própria pasta na nuvem para visualizar jogos com capa antes de baixar ou jogar direto na RAM.
-- **APK Nativo Android (Capacitor):**
-  - Reconhecido como **Jogo** pelo Android (`isGame` / `appCategory="game"`).
-  - **Tela Cheia Imersiva** com adaptação automática para câmera frontal / notch (*Display Cutout*).
-  - **Armazenamento Persistente Nativo** + integração com pasta real de ROMs via *Storage Access Framework (SAF)* + Backup/Restauração completa em `.json`.
+  - **Rewind** e **Fast-Forward (2x / 3x)**, **Cheats nativos** (Game Genie / PAR), **Patcher integrado** (`.ips` / `.bps`), **Contador de FPS**, filtros (**Pixel**, **CRT**, **Suave**) e **Configurações Gerais vs. Por Jogo**.
+- **Perfis, Conquistas & Nuvem Opcional:**
+  - Múltiplos perfis locais com foto recortada da galeria, **Conquistas & Gamerscore** locais e integração opcional com **OneDrive** e **Google Drive** pessoais.
+- **Android Nativo (APK & Google Play AAB):**
+  - Reconhecido como **Jogo** (`isGame` / `appCategory="game"`), **Tela Cheia Imersiva** com suporte a câmera/notch (*Display Cutout*), proteção no gesto **Voltar**, **Armazenamento Persistente Nativo** + espelhamento na pasta SAF do usuário e **Backup/Restauração `.json`**.
 
 ---
 
 ## Como Usar
 
 - **Web / PWA (iOS, Android, PC):** [nicolasgsilva.github.io/gsnes](https://nicolasgsilva.github.io/gsnes/)
-- **APK Android (Download Direto):** [GitHub Releases (`latest`)](https://github.com/NicolasGSilva/gsnes/releases/latest)
+- **Android APK / AAB (Download Direto):** [GitHub Releases (`latest`)](https://github.com/NicolasGSilva/gsnes/releases/latest)
+- **Política de Privacidade:** [nicolasgsilva.github.io/gsnes/privacy.html](https://nicolasgsilva.github.io/gsnes/privacy.html)
 
-> **Aviso Legal:** O GSNES é um projeto de código aberto voltado exclusivamente à preservação e uso pessoal. **Nenhuma ROM, BIOS ou arquivo proprietário é distribuído com o aplicativo.** O usuário deve fornecer suas próprias cópias legais de jogos.
+---
+
+## Publicação na Google Play Store (`.aab`)
+
+O workflow [build-android.yml](.github/workflows/build-android.yml) gera automaticamente o pacote **`GSNES.aab`** pronto para envio no Google Play Console. Para assinar com sua chave de produção privada da Play Store:
+1. Gere uma keystore privada localmente:
+   ```bash
+   keytool -genkeypair -v -keystore gsnes-release.keystore -alias gsnes -keyalg RSA -keysize 2048 -validity 10000
+   ```
+2. Converta para Base64 (`base64 -w 0 gsnes-release.keystore`) e cadastre estes **4 Secrets** em *Settings → Secrets and variables → Actions* no GitHub:
+   - `KEYSTORE_BASE64`
+   - `KEYSTORE_PASSWORD`
+   - `KEY_ALIAS`
+   - `KEY_PASSWORD`
+3. Faça um push ou execute o workflow manualmente — o `GSNES.aab` sairá assinado em modo `release` pronto para o Google Play Console.
+
+> **Aviso Legal & Licenças:** O GSNES é **100% gratuito e sem anúncios** (em conformidade com a licença não-comercial do **Snes9x**). **Nenhuma ROM, BIOS ou arquivo protegido por direitos autorais é distribuído com o aplicativo.**
 
 ---
 
 ## Controle de Versionamento (`MAJOR.MINOR.PATCH`)
 
-O projeto segue o padrão **Semantic Versioning (`0.0.0`)**:
-- **MAJOR (`X.0.0`):** lançamentos principais / mudanças estruturais.
-- **MINOR (`0.X.0`):** novas funcionalidades e fases concluídas.
-- **PATCH (`0.0.X`):** correções de bugs e ajustes pontuais.
-
 ### Histórico de Versões
 
-- **`0.8.1`** — *Atualizações sem Desinstalar, Proteção ao Voltar & Correção de Configurações Gerais*
-  - **Assinatura permanente do APK (`gsnes-debug.keystore`):** futuras atualizações instalam diretamente por cima da versão anterior sem precisar desinstalar e sem perder dados.
-  - **Backup automático na pasta SAF do usuário (`GSNES_Data`):** perfis e saves `.srm` sobrevivem até mesmo a uma desinstalação completa quando a pasta de jogos está vinculada.
-  - **Proteção contra fechamento acidental ao arrastar para voltar (Android):** durante o jogo abre o Menu Guia pausando o jogo com segurança; na biblioteca pede confirmação antes de fechar o app.
-  - **Correção das Configurações Gerais:** configurações globais (Filtro, Proporção, Touch, FPS, Vibração, Auto-Run) agora permanecem intactas ao iniciar qualquer jogo.
-  - **Tela limpa durante o jogo:** removido o símbolo circular `G` flutuando sobre a tela, substituído por um botão discreto `☰ Menu` alinhado no topo.
-- **`0.8.0`** — *Polimento Mobile, Tela Cheia Nativa, Multi-Touch Pro & Armazenamento Persistente*
-  - Modo **Tela Cheia Imersiva** nativo no Android, categoria **Jogo** (`appCategory="game"`) e adaptação automática para câmera/notch (*Display Cutout*).
-  - **Armazenamento Persistente Nativo** no Android (`GsnesFolderPlugin`) + Backup/Restauração `.json` (evita perda de dados por limpeza de cache).
-  - Novo motor **Multi-Touch Pro** com suporte a múltiplos botões simultâneos e rolagem de polegar.
-  - **Configurações e Menu Guia reorganizados por categorias** (*Vídeo*, *Controles* separados em *Touch / Teclado / Controle BT*, *Interface* e *Dados*).
-  - Remoção do botão flutuante de Touch durante o jogo (movido para Configurações e Menu Guia).
-  - Correção do download de capas (CDN primário `raw.githubusercontent.com` + fallback direto + correção *Aladdin*), remoção da barra verde superior fantasma, centralização inicial do carrossel, estrela de Favoritos ampliada, editor simplificado apenas para Capa e **Contador de FPS** + **Vibração Tátil**.
-  - Remoção de qualquer link pessoal da nuvem (cada usuário configura o seu).
-- **`0.7.0`** — *Área de Download / Minha Nuvem*
-  - Integração client-side com **OneDrive** (Microsoft Graph) e **Google Drive** (API v3), pré-visualização de capas, download offline e modo **Jogar Agora** direto na RAM.
-- **`0.6.0`** — *Conquistas, Cheats & Polimento de Biblioteca*
-  - Sistema local de **Conquistas & Gamerscore** (11 conquistas), suporte nativo a **Game Genie / PAR** nos dois núcleos WASM e melhorias na tela inicial.
+- **`1.0.0`** — *Lançamento Estável & Pronto para Google Play Store*
+  - **Conformidade Google Play:** Política de Privacidade pública (`privacy.html`), tela **Sobre & Licenças** open-source, nomes de temas/botões livres de marcas registradas de terceiros e **Onboarding** de boas-vindas na primeira abertura.
+  - **Build de Produção `.aab` + `.apk`:** workflow atualizado para gerar ambos os pacotes (com suporte a Release Keystore via GitHub Secrets).
+  - **Polimento Bluetooth & Desktop:** reativação automática do touch ao desconectar controle Bluetooth, gatilhos `L2`/`R2` para Rewind/Fast-Forward, zona morta refinada nos analógicos e **trava de zoom acidental no PC** (`Ctrl+Scroll` / pinça no touchpad).
+- **`0.8.2`** — *Correção de Vídeo no Android WebView & Sons do Launcher*
+  - Renderização direta via `ctx.putImageData()`, canvas com preenchimento absoluto (`object-fit: contain`) e desbloqueio assíncrono do `AudioContext` em `sfx.js`.
+- **`0.8.1`** — *Atualizações sem Desinstalar, Proteção ao Voltar & Configurações Gerais*
+  - Assinatura permanente (`gsnes-debug.keystore`), espelhamento de dados na pasta SAF (`GSNES_Data`), guarda no gesto Voltar do Android e barra de jogo limpa.
+- **`0.8.0`** — *Tela Cheia Imersiva, Modo Jogo, Multi-Touch Pro & Configurações por Categoria*
+- **`0.7.0`** — *Área de Download / Minha Nuvem (OneDrive & Google Drive)*
+- **`0.6.0`** — *Conquistas (Gamerscore) & Cheats Nativos (Game Genie / PAR)*
 - **`0.5.0`** — *Personalidade das Interfaces, Configurações Gerais vs. Por Jogo & Foto de Perfil*
-  - Recorte circular de foto de perfil, Wallpapers, sons customizáveis, trava de orientação, saída sem salvar com confirmação e separação de configurações globais vs. por jogo.
 - **`0.4.0`** — *Controles Pro & Multiplayer Local 2P*
-  - Formatos de botão Nintendo/Xbox/PlayStation, remapeamento de teclado e controle Bluetooth, editor de layout touch e 2 jogadores locais.
-- **`0.3.0`** — *Segundo Núcleo HD & Pasta Real Android (SAF)*
-  - Compilação do segundo núcleo **Snes9x 1.63 HD** em WebAssembly, plugin nativo `GsnesFolderPlugin` (Android SAF) e build automático de APK no GitHub Actions.
-- **`0.2.0`** — *Launcher Multi-Temas, Capas Paralelas & Patcher*
-  - 5 temas de console, busca paralela de capas, descompressão `.zip`, patcher `.ips`/`.bps`, Rewind e Fast-Forward.
-- **`0.1.0`** — *Núcleo Base Snes9x WebAssembly & PWA*
-  - Primeira versão funcional do núcleo `snes9x2010` compilado em WASM, IndexedDB, perfis locais e Save States.
+- **`0.3.0`** — *Segundo Núcleo Snes9x 1.63 HD & Pasta Real Android (SAF)*
+- **`0.2.0`** — *Launcher Multi-Temas, Capas Paralelas & Patcher `.ips`/`.bps`*
+- **`0.1.0`** — *Núcleo Base Snes9x 2010 em WebAssembly & PWA*
