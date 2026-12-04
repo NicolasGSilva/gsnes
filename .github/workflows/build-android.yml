@@ -25,7 +25,6 @@ jobs:
         with:
           distribution: 'temurin'
           java-version: '17'
-          cache: 'gradle'
 
       - name: Install Permanent Debug Signing Keystore (Enables In-Place APK Updates)
         run: |
