@@ -25,6 +25,7 @@ jobs:
         with:
           distribution: 'temurin'
           java-version: '17'
+          cache: 'gradle'
 
       - name: Install Permanent Debug Signing Keystore (Enables In-Place APK Updates)
         run: |
@@ -125,6 +126,7 @@ jobs:
           }
           EOF
           sed -i '/dependencies {/a \    implementation "androidx.documentfile:documentfile:1.0.1"' android/app/build.gradle
+          sed -i 's|mavenCentral()|maven { url "https://maven-central.storage-download.googleapis.com/maven2/" }\n        mavenCentral()|g' android/build.gradle
           npx cap sync android
 
       - name: Build Direct-Install APK & Play Store AAB Bundle
