@@ -74,10 +74,10 @@ jobs:
           sed -i 's/<application /<application android:appCategory="game" android:isGame="true" android:requestLegacyExternalStorage="true" /' "$MANIFEST"
           sed -i '/<\/manifest>/i \    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />\n    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="32" />' "$MANIFEST"
 
-          # Set Semantic Version 2.0.1 (versionCode 201) + EXPLICIT permanent signingConfig in build.gradle
+          # Set Semantic Version 2.0.2 (versionCode 202) + EXPLICIT permanent signingConfig in build.gradle
           cp android-plugin/gsnes-debug.keystore android/app/gsnes-debug.keystore
-          sed -i 's/versionCode 1/versionCode 201/' android/app/build.gradle
-          sed -i 's/versionName "1.0"/versionName "2.0.1"/' android/app/build.gradle
+          sed -i 's/versionCode 1/versionCode 202/' android/app/build.gradle
+          sed -i 's/versionName "1.0"/versionName "2.0.2"/' android/app/build.gradle
           python3 - << 'PYEOF'
           p = "android/app/build.gradle"
           txt = open(p).read()
@@ -191,7 +191,7 @@ jobs:
       - name: Upload GSNES.apk & GSNES.aab Artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: GSNES-v2.0.1-Android-Builds
+          name: GSNES-v2.0.2-Android-Builds
           path: |
             GSNES.apk
             GSNES.aab
@@ -200,8 +200,8 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: latest
-          name: GSNES v2.0.1 — Permanent Signature Fix (APK & AAB)
-          body: "GSNES v2.0.1: correção definitiva da assinatura permanente do APK (signingConfigs.gsnes verificado no CI) para que todas as próximas atualizações instalem por cima sem nunca precisar desinstalar!"
+          name: GSNES v2.0.2 — Landscape Video & Permanent Signature Fix (APK & AAB)
+          body: "GSNES v2.0.2: correção definitiva da tela preta em modo horizontal (fundo opaco do overlay touch nos temas bloqueando o vídeo) + assinatura permanente CN=GSNES Mobile verificada no CI!"
           files: |
             GSNES.apk
             GSNES.aab
