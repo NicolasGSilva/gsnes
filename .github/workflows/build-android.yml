@@ -74,9 +74,26 @@ jobs:
           sed -i 's/<application /<application android:appCategory="game" android:isGame="true" android:requestLegacyExternalStorage="true" /' "$MANIFEST"
           sed -i '/<\/manifest>/i \    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />\n    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="32" />' "$MANIFEST"
 
-          # Set Semantic Version 2.0.0 (versionCode 200) in build.gradle
-          sed -i 's/versionCode 1/versionCode 200/' android/app/build.gradle
-          sed -i 's/versionName "1.0"/versionName "2.0.0"/' android/app/build.gradle
+          # Set Semantic Version 2.0.1 (versionCode 201) + EXPLICIT permanent signingConfig in build.gradle
+          cp android-plugin/gsnes-debug.keystore android/app/gsnes-debug.keystore
+          sed -i 's/versionCode 1/versionCode 201/' android/app/build.gradle
+          sed -i 's/versionName "1.0"/versionName "2.0.1"/' android/app/build.gradle
+          python3 - << 'PYEOF'
+          p = "android/app/build.gradle"
+          txt = open(p).read()
+          sign_block = '''
+              signingConfigs {
+                  gsnes {
+                      storeFile file("gsnes-debug.keystore")
+                      storePassword "android"
+                      keyAlias "androiddebugkey"
+                      keyPassword "android"
+                  }
+              }
+          '''
+          txt = txt.replace("buildTypes {", sign_block + "\n    buildTypes {\n        debug {\n            signingConfig signingConfigs.gsnes\n        }")
+          open(p, "w").write(txt)
+          PYEOF
 
           PKG_DIR="android/app/src/main/java/com/gsnes/mobile"
           mkdir -p "$PKG_DIR"
@@ -154,6 +171,9 @@ jobs:
           ./gradlew assembleDebug
           cp app/build/outputs/apk/debug/app-debug.apk ../GSNES.apk
 
+          # Verify APK is genuinely signed with our permanent GSNES Mobile keystore!
+          keytool -printcert -jarfile ../GSNES.apk | grep -q "CN=GSNES Mobile" || (echo "ERROR: APK NOT SIGNED WITH PERMANENT KEYSTORE!" && exit 1)
+
           # Build Android App Bundle (.aab) for Google Play Store
           if [ -n "$KEYSTORE_BASE64" ] && [ -n "$KEYSTORE_PASSWORD" ] && [ -n "$KEY_ALIAS" ]; then
             echo "$KEYSTORE_BASE64" | base64 -d > app/release.keystore
@@ -171,7 +191,7 @@ jobs:
       - name: Upload GSNES.apk & GSNES.aab Artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: GSNES-v2.0.0-Android-Builds
+          name: GSNES-v2.0.1-Android-Builds
           path: |
             GSNES.apk
             GSNES.aab
@@ -180,8 +200,8 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: latest
-          name: GSNES v2.0.0 — Ultimate Release (APK & AAB)
-          body: "GSNES v2.0.0! Inclui Botões Turbo, Volume 0-100%, Captura de Tela, Slow-Motion 0.5x, Filtro LCD Grid, Pixel Perfeito 1:1, Sincronização de Saves na Nuvem, RetroAchievements, Multiplayer Online P2P (WebRTC) e navegação 100% por Controle Bluetooth nos menus."
+          name: GSNES v2.0.1 — Permanent Signature Fix (APK & AAB)
+          body: "GSNES v2.0.1: correção definitiva da assinatura permanente do APK (signingConfigs.gsnes verificado no CI) para que todas as próximas atualizações instalem por cima sem nunca precisar desinstalar!"
           files: |
             GSNES.apk
             GSNES.aab
