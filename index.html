@@ -224,6 +224,7 @@
           <div class="seg-group" id="genFilter">
             <button class="seg-btn active" data-val="sharp" type="button">Pixel</button>
             <button class="seg-btn" data-val="crt" type="button">CRT</button>
+            <button class="seg-btn" data-val="lcd" type="button">LCD</button>
             <button class="seg-btn" data-val="smooth" type="button">Suave</button>
           </div>
         </div>
@@ -232,6 +233,7 @@
           <span>Proporção</span>
           <div class="seg-group" id="genAspect">
             <button class="seg-btn active" data-val="4:3" type="button">4:3</button>
+            <button class="seg-btn" data-val="integer" type="button">1:1</button>
             <button class="seg-btn" data-val="wide" type="button">16:9</button>
             <button class="seg-btn" data-val="full" type="button">Cheia</button>
           </div>
@@ -274,6 +276,15 @@
             </div>
           </div>
           <div class="opt-row">
+            <span>Botões Turbo (Autofire)</span>
+            <div class="seg-group" id="genTurboGroup">
+              <button class="seg-btn" data-bit="1" type="button">Y</button>
+              <button class="seg-btn" data-bit="0" type="button">B</button>
+              <button class="seg-btn" data-bit="8" type="button">A</button>
+              <button class="seg-btn" data-bit="9" type="button">X</button>
+            </div>
+          </div>
+          <div class="opt-row">
             <span>Vibração Tátil (Haptic)</span>
             <button id="btnGenHaptic" class="seg-btn active" type="button">ON</button>
           </div>
@@ -300,6 +311,11 @@
         <div class="opt-row">
           <span>Tema / Interface</span>
           <button id="btnOpenTheme" class="seg-btn active" type="button"><span id="lblCurrentTheme">Aurora Classic</span></button>
+        </div>
+
+        <div class="opt-row">
+          <span>Volume do Jogo (<strong id="lblGenVolume">100%</strong>)</span>
+          <input id="rngGenVolume" type="range" min="0" max="100" step="5" value="100" style="width:120px;accent-color:var(--accent);" />
         </div>
 
         <div class="opt-row">
@@ -363,11 +379,11 @@
 
         <button id="btnOpenAbout" class="menu-row" type="button">
           <span>ℹ️ Sobre, Privacidade &amp; Licenças</span>
-          <small>v1.0.2</small>
+          <small>v2.0.0</small>
         </button>
 
         <div class="cloud-help" style="text-align:center;margin-top:4px;">
-          GSNES <strong>v1.0.2</strong> &mdash; 100% Gratuito &amp; Sem Anúncios
+          GSNES <strong>v2.0.0</strong> &mdash; 100% Gratuito &amp; Sem Anúncios
         </div>
       </div>
 
@@ -389,13 +405,15 @@
         </div>
         <div class="hud-group">
           <button id="btnRewind" class="hud-pill" type="button">&#9664;&#9664; Rewind</button>
-          <button id="btnFastFwd" class="hud-pill" type="button">1x</button>
+          <button id="btnFastFwd" class="hud-pill" type="button" title="Velocidade: 1x / 2x / 3x / 0.5x">1x</button>
         </div>
       </div>
 
       <div class="canvas-box">
         <canvas id="emuCanvas" width="256" height="224"></canvas>
+        <video id="netplayVideo" class="netplay-video hidden" autoplay playsinline></video>
         <div id="crtOverlay" class="crt-overlay"></div>
+        <div id="lcdOverlay" class="lcd-overlay"></div>
       </div>
 
       <div id="editorBar" class="editor-bar hidden">
@@ -464,8 +482,9 @@
         <div class="guide-section-title">Save States (6 Slots)</div>
         <div id="statesGrid" class="states-grid"></div>
         <div class="guide-footer" style="margin-top:10px;">
+          <button id="btnScreenshot" class="btn" type="button">📸 Capturar Tela</button>
           <button id="btnOpenCheats" class="btn" type="button">Cheats (Game Genie)</button>
-          <button id="btnResetGame" class="btn" type="button">Reiniciar Jogo</button>
+          <button id="btnResetGame" class="btn" style="grid-column: 1 / -1;" type="button">Reiniciar Jogo</button>
           <button id="btnExitGame" class="btn btn-primary" style="grid-column: 1 / -1;" type="button">Salvar &amp; Sair</button>
           <button id="btnExitNoSave" class="btn btn-danger" style="grid-column: 1 / -1;" type="button">Sair Sem Salvar</button>
         </div>
@@ -486,6 +505,7 @@
           <div class="seg-group" id="segFilter">
             <button class="seg-btn" data-val="sharp" type="button">Pixel</button>
             <button class="seg-btn" data-val="crt" type="button">CRT</button>
+            <button class="seg-btn" data-val="lcd" type="button">LCD</button>
             <button class="seg-btn" data-val="smooth" type="button">Suave</button>
           </div>
         </div>
@@ -494,6 +514,7 @@
           <span>Proporção</span>
           <div class="seg-group" id="segAspect">
             <button class="seg-btn" data-val="4:3" type="button">4:3</button>
+            <button class="seg-btn" data-val="integer" type="button">1:1</button>
             <button class="seg-btn" data-val="wide" type="button">16:9</button>
             <button class="seg-btn" data-val="full" type="button">Cheia</button>
           </div>
@@ -505,11 +526,21 @@
         </div>
       </div>
 
-      <!-- Guide Tab 3: CONTROLS (PER-GAME + TOUCH TOGGLE) -->
+      <!-- Guide Tab 3: CONTROLS (PER-GAME + TURBO + TOUCH TOGGLE) -->
       <div id="gcatCtrl" class="cat-pane hidden">
         <div class="opt-row">
           <span>Controles Touch na Tela</span>
           <button id="btnToggleTouch" class="seg-btn active" type="button">ON</button>
+        </div>
+
+        <div class="opt-row">
+          <span>Turbo (Autofire)</span>
+          <div class="seg-group" id="gameTurboGroup">
+            <button class="seg-btn" data-bit="1" type="button">Y</button>
+            <button class="seg-btn" data-bit="0" type="button">B</button>
+            <button class="seg-btn" data-bit="8" type="button">A</button>
+            <button class="seg-btn" data-bit="9" type="button">X</button>
+          </div>
         </div>
 
         <div class="opt-row">
@@ -529,13 +560,13 @@
 
         <div class="opt-row">
           <span>Botões &amp; Mapeamento</span>
-          <button id="btnGuideControls" class="seg-btn active" type="button">Nintendo</button>
+          <button id="btnGuideControls" class="seg-btn active" type="button">Clássico</button>
         </div>
 
         <button id="btnEditLayout" class="btn btn-primary" style="width:100%;margin-top:6px;" type="button">Editar Posição dos Botões Touch</button>
       </div>
 
-      <!-- Guide Tab 4: AUDIO, THEME & SRAM -->
+      <!-- Guide Tab 4: AUDIO, THEME, NETPLAY & SRAM -->
       <div id="gcatSaves" class="cat-pane hidden">
         <div class="opt-row">
           <span>Som do Jogo</span>
@@ -543,11 +574,17 @@
         </div>
 
         <div class="opt-row">
+          <span>Volume (<strong id="lblGameVolume">100%</strong>)</span>
+          <input id="rngGameVolume" type="range" min="0" max="100" step="5" value="100" style="width:120px;accent-color:var(--accent);" />
+        </div>
+
+        <div class="opt-row">
           <span>Interface / Tema</span>
-          <button id="btnGuideTheme" class="seg-btn active" type="button">Aurora 360</button>
+          <button id="btnGuideTheme" class="seg-btn active" type="button">Aurora Classic</button>
         </div>
 
         <div class="guide-footer" style="margin-top:6px;">
+          <button id="btnOpenNetplay" class="btn btn-primary" style="grid-column: 1 / -1;" type="button">🌐 Multiplayer Online (P2P)</button>
           <button id="btnExportSram" class="btn" type="button">Exportar Save (.srm)</button>
           <button id="btnImportSram" class="btn" type="button">Importar Save (.srm)</button>
           <input id="sramFileInput" type="file" accept=".srm,.sav" hidden />
@@ -598,11 +635,26 @@
     </div>
   </div>
 
-  <!-- Achievements / Gamerscore Modal -->
+  <!-- Achievements / Gamerscore + RetroAchievements Modal -->
   <div id="modalAchievements" class="modal-backdrop hidden">
     <div class="modal-card">
       <h2>🏆 Conquistas &mdash; <span id="achTotalG" style="color:var(--accent);">0G</span></h2>
-      <div id="achList" class="ach-list"></div>
+      <div class="sub-tabs" id="segAchTab" style="grid-template-columns:1fr 1fr;">
+        <button class="sub-tab active" data-atab="local" type="button">GSNES Local</button>
+        <button class="sub-tab" data-atab="ra" type="button">RetroAchievements</button>
+      </div>
+      <div id="achPaneLocal">
+        <div id="achList" class="ach-list"></div>
+      </div>
+      <div id="achPaneRa" class="hidden" style="display:flex;flex-direction:column;gap:8px;">
+        <div id="raLoginBox" class="cloud-config">
+          <input id="inpRaUser" class="field-input" type="text" placeholder="Usuário RetroAchievements.org" />
+          <input id="inpRaPass" class="field-input" type="password" placeholder="Senha RetroAchievements" />
+          <button id="btnRaLogin" class="btn btn-primary" type="button">Conectar Conta RetroAchievements</button>
+        </div>
+        <div id="raStatus" class="cloud-help">Conecte sua conta gratuita de retroachievements.org para ver os troféus oficiais do jogo selecionado!</div>
+        <div id="raList" class="ach-list"></div>
+      </div>
       <div class="modal-actions">
         <button id="btnCloseAch" class="btn btn-primary" type="button">Fechar</button>
       </div>
@@ -641,10 +693,10 @@
     </div>
   </div>
 
-  <!-- Cloud Download Store Modal (OneDrive & Google Drive) -->
+  <!-- Cloud Download Store & Cloud Save Sync Modal (OneDrive & Google Drive) -->
   <div id="modalCloud" class="modal-backdrop hidden">
     <div class="modal-card cloud-modal">
-      <h2>☁️ Minha Nuvem &mdash; Área de Download</h2>
+      <h2>☁️ Minha Nuvem &mdash; Jogos &amp; Saves</h2>
 
       <div class="opt-row">
         <span>Provedor</span>
@@ -678,12 +730,42 @@
         <button id="btnLoadGDrive" class="btn btn-primary" type="button">🔄 Carregar Jogos do Google Drive</button>
       </div>
 
+      <!-- Cloud Save Sync (Phone <-> PC) -->
+      <div class="opt-row">
+        <span>Sincronizar Saves (.srm &amp; Perfis)</span>
+        <div class="seg-group">
+          <button id="btnCloudPushSaves" class="seg-btn active" type="button">⬆ Enviar</button>
+          <button id="btnCloudPullSaves" class="seg-btn" type="button">⬇ Baixar</button>
+        </div>
+      </div>
+
       <input id="inpCloudSearch" class="field-input hidden" type="search" placeholder="Filtrar jogos na nuvem..." />
       <div id="cloudStatus" class="cloud-help"></div>
       <div id="cloudGrid" class="cloud-grid"></div>
 
       <div class="modal-actions">
         <button id="btnCloseCloud" class="btn btn-primary" type="button">Fechar</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- P2P Online Multiplayer (WebRTC) Modal -->
+  <div id="modalNetplay" class="modal-backdrop hidden">
+    <div class="modal-card">
+      <h2>🌐 Multiplayer Online (P2P Beta)</h2>
+      <div id="netplayStatus" class="cloud-help">Conecte 2 dispositivos direto via WebRTC (sem servidor). O Host transmite o jogo e recebe os comandos do Jogador 2!</div>
+      <div class="cloud-config">
+        <button id="btnNetHost" class="btn btn-primary" type="button">1. Criar Sala (Sou Host / P1)</button>
+        <textarea id="txtNetLocal" class="field-input" readonly placeholder="Seu código de convite/resposta aparecerá aqui (toque para copiar)..."></textarea>
+        <textarea id="txtNetRemote" class="field-input" placeholder="Cole aqui o código recebido do outro jogador..."></textarea>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+          <button id="btnNetJoin" class="btn" type="button">Entrar como P2</button>
+          <button id="btnNetAccept" class="btn btn-primary" type="button">Aceitar Resposta P2</button>
+        </div>
+      </div>
+      <div class="modal-actions">
+        <button id="btnNetDisconnect" class="btn btn-danger" type="button">Desconectar</button>
+        <button id="btnCloseNetplay" class="btn btn-primary" type="button">Fechar</button>
       </div>
     </div>
   </div>
@@ -726,7 +808,7 @@
   <!-- About, Privacy Policy & Open-Source Licenses Modal -->
   <div id="modalAbout" class="modal-backdrop hidden">
     <div class="modal-card">
-      <h2>ℹ️ Sobre o GSNES v1.0.2</h2>
+      <h2>ℹ️ Sobre o GSNES v2.0.0</h2>
       <div class="cloud-config" style="gap:8px;">
         <div class="cloud-help">
           <strong>GSNES</strong> é um projeto gratuito, sem anúncios e 100% offline voltado à preservação e uso pessoal. Nenhuma ROM ou BIOS é distribuída com este aplicativo.

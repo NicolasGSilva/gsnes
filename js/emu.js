@@ -30,6 +30,7 @@ export class GsnesEmulator {
     this.running = false;
     this.paused = false;
     this.muted = false;
+    this.volume = 1.0;
     this.fastForward = 1;
     this.rewinding = false;
     this.filter = 'sharp';
@@ -41,8 +42,10 @@ export class GsnesEmulator {
     this.sramDirtyTimer = 0;
     this.onStats = onStats;
 
-    // 2-Player Joypad masks
+    // 2-Player Joypad masks + Turbo autofire mask
     this.inputMasks = [0, 0];
+    this.turboMask = 0;
+    this.turboPhase = 0;
 
     // Rewind ring buffer
     this.rewindBuf = [];
@@ -104,17 +107,18 @@ export class GsnesEmulator {
       this.scriptNode.onaudioprocess = (ev) => {
         const outL = ev.outputBuffer.getChannelData(0);
         const outR = ev.outputBuffer.getChannelData(1);
-        if (this.muted || this.paused || !this.running) {
+        if (this.muted || this.paused || !this.running || this.volume <= 0) {
           outL.fill(0); outR.fill(0); return;
         }
-        const ratio = this.srcSampleRate / this.audioCtx.sampleRate;
+        const vol = this.volume;
+        const ratio = (this.srcSampleRate * (this.fastForward < 1 ? this.fastForward : 1)) / this.audioCtx.sampleRate;
         const mask = this.ringL.length - 1;
         for (let i = 0; i < outL.length; i++) {
           const avail = (this.ringWrite - this.ringRead) & mask;
           if (avail > 2) {
             const idx = this.ringRead & mask;
-            outL[i] = this.ringL[idx];
-            outR[i] = this.ringR[idx];
+            outL[i] = this.ringL[idx] * vol;
+            outR[i] = this.ringR[idx] * vol;
             this.resamplePos += ratio;
             const adv = Math.floor(this.resamplePos);
             this.resamplePos -= adv;
@@ -205,8 +209,22 @@ export class GsnesEmulator {
   }
 
   setMuted(m) { this.muted = m; }
+  setVolume(v) { this.volume = Math.max(0, Math.min(1, Number(v))); }
+  setTurboMask(m) { this.turboMask = m | 0; }
   setFilter(f) { this.filter = f; this.ctx.imageSmoothingEnabled = (f === 'smooth'); }
   setAspect(a) { this.aspect = a; }
+
+  captureScreenshot() {
+    try {
+      const tmp = document.createElement('canvas');
+      tmp.width = (this.canvas.width || 256) * 2;
+      tmp.height = (this.canvas.height || 224) * 2;
+      const tctx = tmp.getContext('2d');
+      tctx.imageSmoothingEnabled = false;
+      tctx.drawImage(this.canvas, 0, 0, tmp.width, tmp.height);
+      return tmp.toDataURL('image/png');
+    } catch { return null; }
+  }
 
   reset() {
     if (this.core && this.running) {
@@ -342,15 +360,20 @@ export class GsnesEmulator {
       return;
     }
 
-    const maxSteps = this.fastForward > 1 ? this.fastForward * 2 : 2;
-    const targetStep = stepMs / this.fastForward;
+    const maxSteps = this.fastForward > 1 ? Math.ceil(this.fastForward) * 2 : 2;
+    const targetStep = stepMs / Math.max(0.25, this.fastForward);
 
     while (this.accum >= targetStep && ran < maxSteps) {
       this.accum -= targetStep;
-      this.core._gsnes_set_input(0, this.inputMasks[0]);
+      let m0 = this.inputMasks[0];
+      if (this.turboMask && (m0 & this.turboMask)) {
+        this.turboPhase = (this.turboPhase + 1) & 3;
+        if (this.turboPhase >= 2) m0 &= ~this.turboMask;
+      }
+      this.core._gsnes_set_input(0, m0);
       this.core._gsnes_set_input(1, this.inputMasks[1]);
       this.core._gsnes_run_frame();
-      if (ran === 0 || this.fastForward === 1) this.pushAudioFromCore();
+      if (ran === 0 || this.fastForward <= 1) this.pushAudioFromCore();
       ran++;
 
       this.rewindFrameCtr++;

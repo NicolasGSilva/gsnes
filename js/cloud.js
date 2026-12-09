@@ -87,3 +87,98 @@ export async function downloadCloudRom(item) {
   const buf = await resp.arrayBuffer();
   return new File([buf], item.name, { type: 'application/octet-stream' });
 }
+
+
+// =========================================================================
+// CLOUD SAVE SYNC (v2.0.0 — Upload & Download gsnes-cloud-saves.json)
+// =========================================================================
+const CLOUD_SAVE_FILE = 'gsnes-cloud-saves.json';
+
+export async function uploadBackupToOneDrive({ shareUrl, token, backupObj }) {
+  const cleanUrl = (shareUrl || '').trim();
+  const cleanTok = (token || '').trim();
+  if (!cleanUrl || !cleanTok) throw new Error('Informe o link da pasta OneDrive e o Token do Graph.');
+  const encoded = 'u!' + toBase64Url(cleanUrl);
+  const url = `https://graph.microsoft.com/v1.0/shares/${encoded}/driveItem:/${CLOUD_SAVE_FILE}:/content`;
+  const resp = await fetch(url, {
+    method: 'PUT',
+    headers: {
+      Authorization: `Bearer ${cleanTok}`,
+      'Content-Type': 'application/json'
+    },
+    body: JSON.stringify(backupObj)
+  });
+  if (!resp.ok) throw new Error(`OneDrive erro ${resp.status} ao enviar saves.`);
+  return true;
+}
+
+export async function downloadBackupFromOneDrive({ shareUrl, token }) {
+  const cleanUrl = (shareUrl || '').trim();
+  const cleanTok = (token || '').trim();
+  if (!cleanUrl || !cleanTok) throw new Error('Informe o link da pasta OneDrive e o Token do Graph.');
+  const encoded = 'u!' + toBase64Url(cleanUrl);
+  const url = `https://graph.microsoft.com/v1.0/shares/${encoded}/driveItem:/${CLOUD_SAVE_FILE}:/content`;
+  const resp = await fetch(url, { headers: { Authorization: `Bearer ${cleanTok}` } });
+  if (!resp.ok) throw new Error(`Nenhum backup de saves encontrado no OneDrive (HTTP ${resp.status}).`);
+  return await resp.json();
+}
+
+export async function uploadBackupToGoogleDrive({ folderUrl, token, backupObj }) {
+  const folderId = extractGDriveFolderId(folderUrl);
+  const cleanTok = (token || '').trim();
+  if (!folderId || !cleanTok.startsWith('ya29.')) {
+    throw new Error('Para enviar saves ao Google Drive, informe o link da pasta e um Token OAuth (ya29...).');
+  }
+  // Check if file already exists
+  const q = encodeURIComponent(`'${folderId}' in parents and name = '${CLOUD_SAVE_FILE}' and trashed = false`);
+  const listResp = await fetch(`https://www.googleapis.com/drive/v3/files?q=${q}&fields=files(id)`, {
+    headers: { Authorization: `Bearer ${cleanTok}` }
+  });
+  const listData = await listResp.json();
+  const existingId = listData?.files?.[0]?.id;
+
+  const content = JSON.stringify(backupObj);
+  if (existingId) {
+    const resp = await fetch(`https://www.googleapis.com/upload/drive/v3/files/${existingId}?uploadType=media`, {
+      method: 'PATCH',
+      headers: { Authorization: `Bearer ${cleanTok}`, 'Content-Type': 'application/json' },
+      body: content
+    });
+    if (!resp.ok) throw new Error(`Google Drive erro ${resp.status} ao atualizar saves.`);
+    return true;
+  }
+
+  const boundary = 'gsnes_sync_boundary';
+  const meta = JSON.stringify({ name: CLOUD_SAVE_FILE, parents: [folderId] });
+  const body = `--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${meta}\r\n--${boundary}\r\nContent-Type: application/json\r\n\r\n${content}\r\n--${boundary}--`;
+  const resp = await fetch('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart', {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${cleanTok}`,
+      'Content-Type': `multipart/related; boundary=${boundary}`
+    },
+    body
+  });
+  if (!resp.ok) throw new Error(`Google Drive erro ${resp.status} ao criar backup.`);
+  return true;
+}
+
+export async function downloadBackupFromGoogleDrive({ folderUrl, apiKey, token }) {
+  const folderId = extractGDriveFolderId(folderUrl);
+  if (!folderId || (!apiKey && !token)) throw new Error('Informe o link da pasta e a API Key ou Token do Google Drive.');
+  const q = encodeURIComponent(`'${folderId}' in parents and name = '${CLOUD_SAVE_FILE}' and trashed = false`);
+  let listUrl = `https://www.googleapis.com/drive/v3/files?q=${q}&fields=files(id)`;
+  if (apiKey && !token) listUrl += `&key=${encodeURIComponent(apiKey.trim())}`;
+  const headers = token ? { Authorization: `Bearer ${token.trim()}` } : {};
+  const listResp = await fetch(listUrl, { headers });
+  if (!listResp.ok) throw new Error(`Google Drive erro ${listResp.status}.`);
+  const listData = await listResp.json();
+  const fileId = listData?.files?.[0]?.id;
+  if (!fileId) throw new Error('Nenhum arquivo de saves (gsnes-cloud-saves.json) encontrado nessa pasta.');
+
+  let dlUrl = `https://www.googleapis.com/drive/v3/files/${fileId}?alt=media`;
+  if (apiKey && !token) dlUrl += `&key=${encodeURIComponent(apiKey.trim())}`;
+  const dlResp = await fetch(dlUrl, { headers });
+  if (!dlResp.ok) throw new Error(`Falha ao baixar saves (HTTP ${dlResp.status}).`);
+  return await dlResp.json();
+}

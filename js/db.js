@@ -228,7 +228,7 @@ export const db = {
       };
       req.onerror = () => resolve();
     });
-    return { app: 'GSNES', version: '1.0.0', exportedAt: Date.now(), profiles, userGames, sram: sramMap };
+    return { app: 'GSNES', version: '2.0.0', exportedAt: Date.now(), profiles, userGames, sram: sramMap };
   },
 
   async importBackup(data) {

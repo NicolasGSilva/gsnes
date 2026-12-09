@@ -11,7 +11,13 @@ import { applyPatchFile } from './patcher.js';
 import { folderManager } from './folder.js';
 import { GsnesEmulator } from './emu.js';
 import { InputController, BTN_META, BUTTON_STYLES, DEFAULT_KB_MAP, DEFAULT_GP_MAP } from './controls.js';
-import { listGoogleDrive, listOneDrive, downloadCloudRom } from './cloud.js';
+import {
+  listGoogleDrive, listOneDrive, downloadCloudRom,
+  uploadBackupToOneDrive, downloadBackupFromOneDrive,
+  uploadBackupToGoogleDrive, downloadBackupFromGoogleDrive
+} from './cloud.js';
+import { hashSnesRomMd5, loginRetroAchievements, fetchGameRetroAchievements } from './retroach.js';
+import { NetplaySession } from './netplay.js';
 
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
   window.addEventListener('load', () => navigator.serviceWorker.register('./sw.js').catch(() => {}));
@@ -490,6 +496,8 @@ function applyAllSettings() {
   emu.setFilter(eff.filter || 'sharp');
   emu.setAspect(eff.aspect || '4:3');
   emu.setMuted(!!eff.muted);
+  emu.setVolume((eff.volume ?? 100) / 100);
+  emu.setTurboMask(eff.turboMask || 0);
   input.autoRun = !!eff.autoRun;
 
   const showTouch = eff.showTouch !== false;
@@ -500,14 +508,43 @@ function applyAllSettings() {
   const cv = $('emuCanvas');
   cv.classList.toggle('aspect-wide', eff.aspect === 'wide');
   cv.classList.toggle('aspect-full', eff.aspect === 'full');
+  cv.classList.toggle('aspect-integer', eff.aspect === 'integer');
   cv.classList.toggle('filter-smooth', eff.filter === 'smooth');
+  if (eff.aspect === 'integer') {
+    const box = cv.parentElement;
+    const bw = box?.clientWidth || window.innerWidth;
+    const bh = box?.clientHeight || window.innerHeight;
+    const scale = Math.max(1, Math.floor(Math.min(bw / 256, bh / 224)));
+    cv.style.width = `${256 * scale}px`;
+    cv.style.height = `${224 * scale}px`;
+  } else {
+    cv.style.width = '';
+    cv.style.height = '';
+  }
   $('crtOverlay').classList.toggle('active', eff.filter === 'crt');
+  $('lcdOverlay').classList.toggle('active', eff.filter === 'lcd');
   $('btnComboYB').classList.toggle('hidden', eff.comboBtn === false);
 
   const lay = gen.touchLayouts?.[getOrientKey()];
   input.applyTouchLayout(lay);
   $('rngScale').value = String(lay?.scale ?? 1);
   $('rngOpacity').value = String(lay?.opacity ?? 0.85);
+
+  const genVol = gen.volume ?? 100;
+  $('rngGenVolume').value = String(genVol);
+  $('lblGenVolume').textContent = `${genVol}%`;
+  const effVol = eff.volume ?? 100;
+  $('rngGameVolume').value = String(effVol);
+  $('lblGameVolume').textContent = `${effVol}%`;
+
+  const genTurbo = gen.turboMask || 0;
+  document.querySelectorAll('#genTurboGroup .seg-btn').forEach((b) => {
+    b.classList.toggle('active', !!(genTurbo & (1 << Number(b.dataset.bit))));
+  });
+  const effTurbo = eff.turboMask || 0;
+  document.querySelectorAll('#gameTurboGroup .seg-btn').forEach((b) => {
+    b.classList.toggle('active', !!(effTurbo & (1 << Number(b.dataset.bit))));
+  });
 
   // Sync General Settings Modal buttons
   document.querySelectorAll('#genCore .seg-btn').forEach((b) => b.classList.toggle('active', b.dataset.val === (gen.core || 'snes9x2010')));
@@ -708,7 +745,50 @@ function updateSelectedDetails(game) {
   updateSelectedBackdrop(game);
 }
 
+let gpFocusIdx = -1;
+function getActiveModalContainer() {
+  const ids = [
+    'modalConfirmQuitApp', 'modalConfirmExit', 'modalAbout', 'modalOnboarding',
+    'modalNetplay', 'modalCheats', 'modalAchievements', 'modalEditGame',
+    'modalTheme', 'modalCloud', 'modalGeneral', 'modalMenu', 'modalCrop',
+    'modalProfile', 'guideOverlay'
+  ];
+  for (const id of ids) {
+    const el = $(id);
+    if (el && !el.classList.contains('hidden')) return el;
+  }
+  return null;
+}
+
 function handleDashNav(dir) {
+  const modal = getActiveModalContainer();
+  if (modal) {
+    if (dir === 'back') {
+      document.querySelectorAll('.gp-focus').forEach((x) => x.classList.remove('gp-focus'));
+      gpFocusIdx = -1;
+      window.dispatchEvent(new CustomEvent('gsnesBack'));
+      return;
+    }
+    const items = Array.from(modal.querySelectorAll('button:not([disabled]):not(.hidden), input:not([hidden])'))
+      .filter((el) => el.offsetParent !== null);
+    if (items.length === 0) return;
+    if (dir === 'ok') {
+      const target = items[Math.max(0, Math.min(items.length - 1, gpFocusIdx))];
+      target?.click();
+      return;
+    }
+    const delta = (dir === 'down' || dir === 'right') ? 1 : -1;
+    gpFocusIdx = gpFocusIdx < 0 ? 0 : (gpFocusIdx + delta + items.length) % items.length;
+    document.querySelectorAll('.gp-focus').forEach((x) => x.classList.remove('gp-focus'));
+    const cur = items[gpFocusIdx];
+    if (cur) {
+      cur.classList.add('gp-focus');
+      cur.scrollIntoView({ block: 'nearest' });
+      sfx.play('move');
+    }
+    return;
+  }
+
   if (state.screen === 'profiles') {
     if (dir === 'ok' && state.profiles[0]) selectProfile(state.profiles[0]);
     return;
@@ -1169,9 +1249,11 @@ $('btnRewind').addEventListener('pointerup', stopRew);
 $('btnRewind').addEventListener('pointercancel', stopRew);
 
 $('btnFastFwd').addEventListener('click', () => {
-  emu.fastForward = emu.fastForward === 1 ? 2 : (emu.fastForward === 2 ? 3 : 1);
-  $('btnFastFwd').textContent = `${emu.fastForward}x`;
-  $('btnFastFwd').classList.toggle('active', emu.fastForward > 1);
+  const order = [1, 2, 3, 0.5];
+  const next = order[(order.indexOf(emu.fastForward) + 1) % order.length];
+  emu.fastForward = next;
+  $('btnFastFwd').textContent = `${next}x`;
+  $('btnFastFwd').classList.toggle('active', next !== 1);
 });
 
 // Per-Game Settings inside Guide Menu
@@ -1808,12 +1890,266 @@ $('btnFinishOnboarding').addEventListener('click', () => {
   }
 });
 
+// =========================================================================
+// v2.0.0: VOLUME, TURBO, SCREENSHOT, CLOUD SAVE SYNC, RETROACHIEVEMENTS & NETPLAY
+// =========================================================================
+$('rngGenVolume').addEventListener('input', (e) => {
+  const v = parseInt(e.target.value, 10);
+  $('lblGenVolume').textContent = `${v}%`;
+  patchGeneralSettings({ volume: v });
+});
+$('rngGameVolume').addEventListener('input', (e) => {
+  const v = parseInt(e.target.value, 10);
+  $('lblGameVolume').textContent = `${v}%`;
+  patchGameSettings({ volume: v });
+});
+
+document.querySelectorAll('#genTurboGroup .seg-btn').forEach((b) => {
+  b.addEventListener('click', () => {
+    sfx.play('move');
+    const bit = 1 << Number(b.dataset.bit);
+    const cur = getGeneralSettings().turboMask || 0;
+    patchGeneralSettings({ turboMask: cur ^ bit });
+  });
+});
+document.querySelectorAll('#gameTurboGroup .seg-btn').forEach((b) => {
+  b.addEventListener('click', () => {
+    sfx.play('move');
+    const bit = 1 << Number(b.dataset.bit);
+    const cur = getEffectiveSettings(state.playingGame?.id).turboMask || 0;
+    patchGameSettings({ turboMask: cur ^ bit });
+  });
+});
+
+$('btnScreenshot').addEventListener('click', () => {
+  const dataUrl = emu.captureScreenshot();
+  if (!dataUrl) { showToast('Nenhuma imagem disponível.'); return; }
+  const a = document.createElement('a');
+  a.href = dataUrl;
+  const safeName = (state.playingGame?.title || 'gsnes').replace(/[^a-z0-9_-]/gi, '_');
+  a.download = `${safeName}_screenshot.png`;
+  a.click();
+  sfx.play('save');
+  showToast('📸 Captura de tela salva!');
+});
+
+// Cloud Save Sync (OneDrive & Google Drive)
+$('btnCloudPushSaves').addEventListener('click', async () => {
+  const prov = state.cloudProv || 'onedrive';
+  const odUrl = $('inpOdUrl').value.trim();
+  const odToken = $('inpOdToken').value.trim();
+  const gdUrl = $('inpGdUrl').value.trim();
+  const gdKey = $('inpGdKey').value.trim();
+  await patchGeneralSettings({ cloud: { odUrl, odToken, gdUrl, gdKey } });
+  $('cloudStatus').textContent = 'Enviando perfis e saves para a nuvem...';
+  try {
+    const backupObj = await db.exportBackup();
+    if (prov === 'onedrive') {
+      await uploadBackupToOneDrive({ shareUrl: odUrl, token: odToken, backupObj });
+    } else {
+      await uploadBackupToGoogleDrive({ folderUrl: gdUrl, token: gdKey, backupObj });
+    }
+    sfx.play('save');
+    $('cloudStatus').textContent = '✅ Saves e perfis enviados para a nuvem com sucesso!';
+    showToast('☁️ Saves sincronizados na nuvem!');
+  } catch (err) {
+    $('cloudStatus').textContent = `Erro ao enviar saves: ${err.message}`;
+    showToast(err.message, 4200);
+  }
+});
+
+$('btnCloudPullSaves').addEventListener('click', async () => {
+  const prov = state.cloudProv || 'onedrive';
+  const odUrl = $('inpOdUrl').value.trim();
+  const odToken = $('inpOdToken').value.trim();
+  const gdUrl = $('inpGdUrl').value.trim();
+  const gdKey = $('inpGdKey').value.trim();
+  await patchGeneralSettings({ cloud: { odUrl, odToken, gdUrl, gdKey } });
+  $('cloudStatus').textContent = 'Baixando saves da nuvem...';
+  try {
+    let data = null;
+    if (prov === 'onedrive') {
+      data = await downloadBackupFromOneDrive({ shareUrl: odUrl, token: odToken });
+    } else {
+      const isOAuth = gdKey.startsWith('ya29.');
+      data = await downloadBackupFromGoogleDrive({ folderUrl: gdUrl, apiKey: isOAuth ? '' : gdKey, token: isOAuth ? gdKey : '' });
+    }
+    await db.importBackup(data);
+    state.profiles = await db.getProfiles();
+    if (state.activeProfile) {
+      state.activeProfile = state.profiles.find((p) => p.id === state.activeProfile.id) || state.profiles[0];
+      state.userGames = await db.getUserGames(state.activeProfile.id);
+      applyAllSettings();
+      renderDashboard();
+    }
+    sfx.play('load');
+    $('cloudStatus').textContent = '✅ Saves e perfis restaurados da nuvem!';
+    showToast('☁️ Saves baixados da nuvem!');
+  } catch (err) {
+    $('cloudStatus').textContent = `Erro ao baixar saves: ${err.message}`;
+    showToast(err.message, 4200);
+  }
+});
+
+// RetroAchievements Tab & Login
+async function loadRetroAchievementsForSelected() {
+  const ra = getGeneralSettings().ra;
+  const listEl = $('raList');
+  const statusEl = $('raStatus');
+  if (!ra?.user || !ra?.token) {
+    $('raLoginBox').classList.remove('hidden');
+    listEl.innerHTML = '';
+    return;
+  }
+  $('raLoginBox').classList.add('hidden');
+  const game = state.playingGame || getFilteredGames()[state.selectedIdx];
+  if (!game) {
+    statusEl.textContent = `Conectado como ${ra.user}. Selecione um jogo na biblioteca para ver seus troféus oficiais.`;
+    listEl.innerHTML = '';
+    return;
+  }
+  statusEl.textContent = `Conectado como ${ra.user} • Buscando troféus de ${game.title}...`;
+  listEl.innerHTML = '';
+  try {
+    const romBytes = await db.getRom(game.id);
+    if (!romBytes) { statusEl.textContent = 'ROM não encontrada localmente.'; return; }
+    const md5 = hashSnesRomMd5(romBytes);
+    const res = await fetchGameRetroAchievements(ra.user, ra.token, md5);
+    if (!res || !res.gameId || res.achievements.length === 0) {
+      statusEl.textContent = `Conectado como ${ra.user} • Nenhum conjunto oficial encontrado para esta ROM (MD5: ${md5.slice(0, 8)}...).`;
+      return;
+    }
+    statusEl.textContent = `Conectado como ${ra.user} • ${res.title || game.title}: ${res.achievements.length} troféus oficiais`;
+    res.achievements.slice(0, 40).forEach((a) => {
+      const row = document.createElement('div');
+      row.className = 'ach-row';
+      row.innerHTML = `
+        <div class="ach-ico">${a.badge ? `<img src="${a.badge}" alt="" style="width:28px;height:28px;border-radius:6px;" />` : '🏆'}</div>
+        <div class="ach-info"><strong>${a.title}</strong><small>${a.desc}</small></div>
+        <div class="ach-pts">+${a.points}</div>
+      `;
+      listEl.appendChild(row);
+    });
+  } catch (err) {
+    statusEl.textContent = `Erro ao consultar RetroAchievements: ${err.message}`;
+  }
+}
+
+document.querySelectorAll('#segAchTab .sub-tab').forEach((b) => {
+  b.addEventListener('click', () => {
+    sfx.play('move');
+    const tab = b.dataset.atab;
+    document.querySelectorAll('#segAchTab .sub-tab').forEach((x) => x.classList.toggle('active', x === b));
+    $('achPaneLocal').classList.toggle('hidden', tab !== 'local');
+    $('achPaneRa').classList.toggle('hidden', tab !== 'ra');
+    if (tab === 'ra') loadRetroAchievementsForSelected();
+  });
+});
+
+$('btnRaLogin').addEventListener('click', async () => {
+  try {
+    $('raStatus').textContent = 'Conectando ao RetroAchievements.org...';
+    const creds = await loginRetroAchievements($('inpRaUser').value, $('inpRaPass').value);
+    await patchGeneralSettings({ ra: { user: creds.user, token: creds.token } });
+    $('inpRaPass').value = '';
+    sfx.play('achievement');
+    showToast(`RetroAchievements conectado: ${creds.user}!`);
+    loadRetroAchievementsForSelected();
+  } catch (err) {
+    $('raStatus').textContent = `Erro: ${err.message}`;
+    showToast(err.message, 4000);
+  }
+});
+
+// P2P Online Multiplayer (WebRTC)
+const netplay = new NetplaySession({
+  onStatus: (msg) => {
+    if ($('netplayStatus')) $('netplayStatus').textContent = msg;
+  },
+  onRemoteInput: (mask) => {
+    if (netplay.role === 'host') emu.setInput(1, mask);
+  },
+  onRemoteStream: (stream) => {
+    const vid = $('netplayVideo');
+    vid.srcObject = stream;
+    vid.classList.remove('hidden');
+    $('emuCanvas').classList.add('hidden');
+    $('modalNetplay').classList.add('hidden');
+    $('guideOverlay').classList.add('hidden');
+    showScreen('play');
+    input.inGame = true;
+    showToast('🌐 Conectado como Jogador 2 Online!');
+  }
+});
+
+// Forward local P1 input to Host when playing as WebRTC Guest
+const origOnMask = input.onMaskChange;
+input.onMaskChange = (port, mask) => {
+  if (netplay.role === 'guest' && port === 0) {
+    netplay.sendInputMask(mask);
+    return;
+  }
+  origOnMask(port, mask);
+};
+
+$('btnOpenNetplay').addEventListener('click', () => {
+  sfx.play('select');
+  $('modalNetplay').classList.remove('hidden');
+});
+$('btnCloseNetplay').addEventListener('click', () => {
+  sfx.play('back');
+  $('modalNetplay').classList.add('hidden');
+});
+$('txtNetLocal').addEventListener('click', () => {
+  if (!$('txtNetLocal').value) return;
+  navigator.clipboard?.writeText($('txtNetLocal').value).then(() => showToast('Código copiado!')).catch(() => {});
+});
+$('btnNetHost').addEventListener('click', async () => {
+  try {
+    const code = await netplay.createHostOffer($('emuCanvas'));
+    $('txtNetLocal').value = code;
+    navigator.clipboard?.writeText(code).catch(() => {});
+    showToast('Sala criada! Código copiado para enviar ao P2.');
+  } catch (err) {
+    showToast('Erro WebRTC: ' + err.message, 4000);
+  }
+});
+$('btnNetJoin').addEventListener('click', async () => {
+  try {
+    const remote = $('txtNetRemote').value.trim();
+    if (!remote) { showToast('Cole o código da sala do Host primeiro.'); return; }
+    const answer = await netplay.joinHostOffer(remote);
+    $('txtNetLocal').value = answer;
+    navigator.clipboard?.writeText(answer).catch(() => {});
+    showToast('Resposta gerada e copiada! Envie de volta ao Host.');
+  } catch (err) {
+    showToast('Código inválido: ' + err.message, 4000);
+  }
+});
+$('btnNetAccept').addEventListener('click', async () => {
+  try {
+    const remote = $('txtNetRemote').value.trim();
+    if (!remote) { showToast('Cole o código de resposta do Jogador 2.'); return; }
+    await netplay.acceptGuestAnswer(remote);
+    showToast('Conectando Jogador 2...');
+  } catch (err) {
+    showToast('Erro ao aceitar P2: ' + err.message, 4000);
+  }
+});
+$('btnNetDisconnect').addEventListener('click', () => {
+  netplay.close();
+  $('netplayVideo').classList.add('hidden');
+  $('netplayVideo').srcObject = null;
+  $('emuCanvas').classList.remove('hidden');
+  showToast('Multiplayer online desconectado.');
+});
+
 window.addEventListener('gsnesBack', () => {
   // 1. Close any open modal first
   const modals = [
     'modalConfirmQuitApp', 'modalConfirmExit', 'modalAbout', 'modalOnboarding',
-    'modalCheats', 'modalAchievements', 'modalEditGame', 'modalTheme',
-    'modalCloud', 'modalGeneral', 'modalMenu', 'modalCrop', 'modalProfile'
+    'modalNetplay', 'modalCheats', 'modalAchievements', 'modalEditGame',
+    'modalTheme', 'modalCloud', 'modalGeneral', 'modalMenu', 'modalCrop', 'modalProfile'
   ];
   for (const id of modals) {
     const el = $(id);

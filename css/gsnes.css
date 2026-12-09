@@ -2251,3 +2251,45 @@ textarea.field-input {
   height: 16px;
   accent-color: var(--accent);
 }
+
+
+/* =========================================================================
+   v2.0.0: LCD GRID FILTER, INTEGER SCALE, NETPLAY VIDEO & GAMEPAD FOCUS
+   ========================================================================= */
+.lcd-overlay {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  display: none;
+  background-image:
+    linear-gradient(rgba(0, 0, 0, 0.28) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(0, 0, 0, 0.28) 1px, transparent 1px);
+  background-size: 3px 3px;
+}
+
+.lcd-overlay.active {
+  display: block;
+}
+
+canvas#emuCanvas.aspect-integer {
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  object-fit: none;
+}
+
+.netplay-video {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  background: #000;
+  z-index: 5;
+}
+
+.gp-focus {
+  outline: 2px solid var(--accent) !important;
+  outline-offset: 2px !important;
+  box-shadow: 0 0 14px rgba(34, 197, 94, 0.55) !important;
+}

@@ -4,7 +4,7 @@
 
 # GSNES — Console Portátil 16-bit
 
-[![Versão](https://img.shields.io/badge/versão-1.0.2-22c55e?style=flat-square)](#histórico-de-versões)
+[![Versão](https://img.shields.io/badge/versão-2.0.0-22c55e?style=flat-square)](#histórico-de-versões)
 [![Plataformas](https://img.shields.io/badge/plataformas-Android%20APK%2FAAB%20%7C%20PWA%20%7C%20iOS%20%7C%20Desktop-3b82f6?style=flat-square)](#como-usar)
 [![Privacidade](https://img.shields.io/badge/privacidade-100%25%20offline%20%7C%20sem%20anúncios-10b981?style=flat-square)](https://nicolasgsilva.github.io/gsnes/privacy.html)
 
@@ -63,6 +63,15 @@ O workflow [build-android.yml](.github/workflows/build-android.yml) gera automat
 
 ### Histórico de Versões
 
+- **`2.0.0`** — *Edição Completa: Turbo, Volume, Screenshot, Slow-Mo, LCD/1:1, Cloud Save Sync, RetroAchievements & Netplay P2P*
+  - **Botões Turbo / Autofire (`Y`, `B`, `A`, `X`)** globais e por jogo.
+  - **Controle de Volume (`0%–100%`)**, **Captura de Tela PNG (2x)** com 1 toque e **Slow-Motion (`0.5x`)** junto ao Fast-Forward (`1x/2x/3x`).
+  - **Novos modos de vídeo:** filtro **LCD Grid** e proporção **Pixel Perfeito (`1:1` Integer Scale)**.
+  - **Sincronização de Saves na Nuvem (`gsnes-cloud-saves.json`)** via OneDrive e Google Drive (envie/baixe perfis e `.srm` entre celular e PC).
+  - **RetroAchievements (`retroach.js`):** hash MD5 nativo + login na conta `retroachievements.org` e lista oficial de troféus do jogo.
+  - **Multiplayer Online P2P (`netplay.js`):** conexão direta WebRTC (sem servidor) com código de sala entre Host (P1) e Jogador 2.
+  - **Navegação 100% por Controle Bluetooth** dentro de todos os modais e Menu Guia (pronto para TV / sala).
+- **`1.0.2`** — *Ícone Oficial "GSNES Emulador" & Mini Tutorial Interativo em 4 Passos (com opção Não mostrar novamente)*
 - **`1.0.0`** — *Lançamento Estável & Pronto para Google Play Store*
   - **Conformidade Google Play:** Política de Privacidade pública (`privacy.html`), tela **Sobre & Licenças** open-source, nomes de temas/botões livres de marcas registradas de terceiros e **Onboarding** de boas-vindas na primeira abertura.
   - **Build de Produção `.aab` + `.apk`:** workflow atualizado para gerar ambos os pacotes (com suporte a Release Keystore via GitHub Secrets).

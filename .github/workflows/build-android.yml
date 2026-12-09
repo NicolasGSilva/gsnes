@@ -74,9 +74,9 @@ jobs:
           sed -i 's/<application /<application android:appCategory="game" android:isGame="true" android:requestLegacyExternalStorage="true" /' "$MANIFEST"
           sed -i '/<\/manifest>/i \    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />\n    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="32" />' "$MANIFEST"
 
-          # Set Semantic Version 1.0.2 (versionCode 102) in build.gradle
-          sed -i 's/versionCode 1/versionCode 102/' android/app/build.gradle
-          sed -i 's/versionName "1.0"/versionName "1.0.2"/' android/app/build.gradle
+          # Set Semantic Version 2.0.0 (versionCode 200) in build.gradle
+          sed -i 's/versionCode 1/versionCode 200/' android/app/build.gradle
+          sed -i 's/versionName "1.0"/versionName "2.0.0"/' android/app/build.gradle
 
           PKG_DIR="android/app/src/main/java/com/gsnes/mobile"
           mkdir -p "$PKG_DIR"
@@ -171,7 +171,7 @@ jobs:
       - name: Upload GSNES.apk & GSNES.aab Artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: GSNES-v1.0.2-Android-Builds
+          name: GSNES-v2.0.0-Android-Builds
           path: |
             GSNES.apk
             GSNES.aab
@@ -180,8 +180,8 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: latest
-          name: GSNES v1.0.2 — Stable Release (APK & AAB)
-          body: "GSNES v1.0.2 com ícone oficial GSNES Emulador e Mini Tutorial interativo (com opção Não mostrar novamente). Inclui GSNES.apk e GSNES.aab."
+          name: GSNES v2.0.0 — Ultimate Release (APK & AAB)
+          body: "GSNES v2.0.0! Inclui Botões Turbo, Volume 0-100%, Captura de Tela, Slow-Motion 0.5x, Filtro LCD Grid, Pixel Perfeito 1:1, Sincronização de Saves na Nuvem, RetroAchievements, Multiplayer Online P2P (WebRTC) e navegação 100% por Controle Bluetooth nos menus."
           files: |
             GSNES.apk
             GSNES.aab
