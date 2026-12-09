@@ -2046,6 +2046,18 @@ document.querySelectorAll('#segAchTab .sub-tab').forEach((b) => {
   });
 });
 
+$('btnGameAchievements').addEventListener('click', () => {
+  sfx.play('select');
+  checkCollectionAchievements();
+  const map = state.activeProfile?.achievements || {};
+  $('achTotalG').textContent = `${calcGamerscore(map)}G`;
+  document.querySelectorAll('#segAchTab .sub-tab').forEach((x) => x.classList.toggle('active', x.dataset.atab === 'ra'));
+  $('achPaneLocal').classList.add('hidden');
+  $('achPaneRa').classList.remove('hidden');
+  $('modalAchievements').classList.remove('hidden');
+  loadRetroAchievementsForSelected();
+});
+
 $('btnRaLogin').addEventListener('click', async () => {
   try {
     $('raStatus').textContent = 'Conectando ao RetroAchievements.org...';
