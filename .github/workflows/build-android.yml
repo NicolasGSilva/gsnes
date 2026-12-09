@@ -34,7 +34,7 @@ jobs:
       - name: Prepare web assets in www/
         run: |
           mkdir -p www
-          cp index.html privacy.html manifest.webmanifest icon.svg sw.js www/
+          cp index.html privacy.html manifest.webmanifest icon-192.png icon-512.png icon.svg sw.js www/
           cp -r css js core www/
 
       - name: Install Capacitor & Add Android Platform
@@ -42,27 +42,41 @@ jobs:
           npm install
           npx cap add android
 
-      - name: Inject GSNES Icon, Fullscreen, Back Guard, Game Mode & Version 1.0.0
+      - name: Inject Official GSNES Icon, Fullscreen, Back Guard, Game Mode & Version 1.0.1
         run: |
-          sudo apt-get update -qq && sudo apt-get install -y -qq librsvg2-bin
-          RES="android/app/src/main/res"
-          for spec in "mipmap-mdpi:48" "mipmap-hdpi:72" "mipmap-xhdpi:96" "mipmap-xxhdpi:144" "mipmap-xxxhdpi:192"; do
-            dir="${spec%%:*}"
-            sz="${spec##*:}"
-            mkdir -p "$RES/$dir"
-            rsvg-convert -w "$sz" -h "$sz" icon.svg -o "$RES/$dir/ic_launcher.png"
-            cp "$RES/$dir/ic_launcher.png" "$RES/$dir/ic_launcher_round.png"
-            cp "$RES/$dir/ic_launcher.png" "$RES/$dir/ic_launcher_foreground.png"
-          done
+          python3 -m pip install -q Pillow
+          python3 - << 'PYEOF'
+          import os
+          from PIL import Image
+          im = Image.open("icon-512.png").convert("RGBA")
+          res = "android/app/src/main/res"
+          specs = [("mipmap-mdpi", 48), ("mipmap-hdpi", 72), ("mipmap-xhdpi", 96), ("mipmap-xxhdpi", 144), ("mipmap-xxxhdpi", 192)]
+          for d, sz in specs:
+              out_dir = os.path.join(res, d)
+              os.makedirs(out_dir, exist_ok=True)
+              resized = im.resize((sz, sz), Image.LANCZOS)
+              resized.save(os.path.join(out_dir, "ic_launcher.png"), "PNG")
+              resized.save(os.path.join(out_dir, "ic_launcher_round.png"), "PNG")
+              # Adaptive foreground with safe padding so crest never clips inside Android circle/squircle masks
+              fg = Image.new("RGBA", (sz, sz), (25, 25, 25, 255))
+              inner = int(sz * 0.72)
+              pad = (sz - inner) // 2
+              fg.paste(im.resize((inner, inner), Image.LANCZOS), (pad, pad), im.resize((inner, inner), Image.LANCZOS))
+              fg.save(os.path.join(out_dir, "ic_launcher_foreground.png"), "PNG")
+          PYEOF
+          bg_xml="android/app/src/main/res/values/ic_launcher_background.xml"
+          if [ -f "$bg_xml" ]; then
+            sed -i 's/#[0-9A-Fa-f]\{6\}/#191919/g' "$bg_xml"
+          fi
 
           # Mark app as a Game (Moto Gametime / Android Game Dashboard) + Storage Permissions
           MANIFEST="android/app/src/main/AndroidManifest.xml"
           sed -i 's/<application /<application android:appCategory="game" android:isGame="true" android:requestLegacyExternalStorage="true" /' "$MANIFEST"
           sed -i '/<\/manifest>/i \    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />\n    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="32" />' "$MANIFEST"
 
-          # Set Semantic Version 1.0.0 (versionCode 100) in build.gradle
-          sed -i 's/versionCode 1/versionCode 100/' android/app/build.gradle
-          sed -i 's/versionName "1.0"/versionName "1.0.0"/' android/app/build.gradle
+          # Set Semantic Version 1.0.1 (versionCode 101) in build.gradle
+          sed -i 's/versionCode 1/versionCode 101/' android/app/build.gradle
+          sed -i 's/versionName "1.0"/versionName "1.0.1"/' android/app/build.gradle
 
           PKG_DIR="android/app/src/main/java/com/gsnes/mobile"
           mkdir -p "$PKG_DIR"
@@ -157,7 +171,7 @@ jobs:
       - name: Upload GSNES.apk & GSNES.aab Artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: GSNES-v1.0.0-Android-Builds
+          name: GSNES-v1.0.1-Android-Builds
           path: |
             GSNES.apk
             GSNES.aab
@@ -166,8 +180,8 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: latest
-          name: GSNES v1.0.0 — Stable Release (APK & AAB)
-          body: "Lançamento estável GSNES v1.0.0! Inclui GSNES.apk (instalação direta Android com atualização por cima sem perder saves) e GSNES.aab (pacote pronto para Google Play Store)."
+          name: GSNES v1.0.1 — Official Icon Release (APK & AAB)
+          body: "GSNES v1.0.1 com o ícone oficial em alta resolução (PWA, Android Adaptive Icon e Play Store 512x512). Inclui GSNES.apk e GSNES.aab."
           files: |
             GSNES.apk
             GSNES.aab

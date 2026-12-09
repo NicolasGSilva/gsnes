@@ -1,6 +1,10 @@
+<p align="center">
+  <img src="./icon-192.png" alt="GSNES Official Logo" width="128" />
+</p>
+
 # GSNES — Console Portátil 16-bit
 
-[![Versão](https://img.shields.io/badge/versão-1.0.0-22c55e?style=flat-square)](#histórico-de-versões)
+[![Versão](https://img.shields.io/badge/versão-1.0.1-22c55e?style=flat-square)](#histórico-de-versões)
 [![Plataformas](https://img.shields.io/badge/plataformas-Android%20APK%2FAAB%20%7C%20PWA%20%7C%20iOS%20%7C%20Desktop-3b82f6?style=flat-square)](#como-usar)
 [![Privacidade](https://img.shields.io/badge/privacidade-100%25%20offline%20%7C%20sem%20anúncios-10b981?style=flat-square)](https://nicolasgsilva.github.io/gsnes/privacy.html)
 
