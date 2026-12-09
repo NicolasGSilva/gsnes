@@ -75,10 +75,10 @@ jobs:
           sed -i 's/<application /<application android:appCategory="game" android:isGame="true" android:requestLegacyExternalStorage="true" /' "$MANIFEST"
           sed -i '/<\/manifest>/i \    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />\n    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="32" />' "$MANIFEST"
 
-          # Set Semantic Version 2.0.3 (versionCode 203) + EXPLICIT permanent signingConfig in build.gradle
+          # Set Semantic Version 2.1.0 (versionCode 210) + EXPLICIT permanent signingConfig in build.gradle
           cp android-plugin/gsnes-debug.keystore android/app/gsnes-debug.keystore
-          sed -i 's/versionCode 1/versionCode 203/' android/app/build.gradle
-          sed -i 's/versionName "1.0"/versionName "2.0.3"/' android/app/build.gradle
+          sed -i 's/versionCode 1/versionCode 210/' android/app/build.gradle
+          sed -i 's/versionName "1.0"/versionName "2.1.0"/' android/app/build.gradle
           python3 - << 'PYEOF'
           p = "android/app/build.gradle"
           txt = open(p).read()

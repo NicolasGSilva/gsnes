@@ -16,7 +16,7 @@ import {
   uploadBackupToOneDrive, downloadBackupFromOneDrive,
   uploadBackupToGoogleDrive, downloadBackupFromGoogleDrive
 } from './cloud.js';
-import { hashSnesRomMd5, loginRetroAchievements, fetchGameRetroAchievements } from './retroach.js';
+import { hashSnesRomMd5, loginRetroAchievements, fetchGameRetroAchievements, RetroAchievementsRuntime } from './retroach.js';
 import { NetplaySession } from './netplay.js';
 
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
@@ -1151,6 +1151,12 @@ async function launchGame(game, forcedCore = null) {
     await emu.loadGame(state.activeProfile.id, game.id, romBytes, true, coreId);
     applyAllSettings();
     if (game.cheats && game.cheats.length > 0) emu.applyCheats(game.cheats);
+    const raCreds = getGeneralSettings().ra;
+    if (raCreds?.user && raCreds?.token) {
+      raRuntime.startForGame(raCreds.user, raCreds.token, romBytes).catch(() => {});
+    } else {
+      raRuntime.reset();
+    }
     state.userGames[game.id] = await db.saveUserGame(state.activeProfile.id, game.id, { lastPlayed: Date.now() });
     unlockAchievement('first_play');
     acquireWakeLock();
@@ -1426,7 +1432,44 @@ document.addEventListener('visibilitychange', () => {
 // =========================================================================
 // PHASE 6: ACHIEVEMENTS (GAMERSCORE), CHEATS & METADATA EDITOR
 // =========================================================================
-let achTimer = null;
+const achPopupQueue = [];
+let achShowing = false;
+
+function enqueueAchPopup({ iconHtml, head, title }) {
+  achPopupQueue.push({ iconHtml, head, title });
+  if (!achShowing) pumpAchPopup();
+}
+
+function pumpAchPopup() {
+  if (achPopupQueue.length === 0) { achShowing = false; return; }
+  achShowing = true;
+  const next = achPopupQueue.shift();
+  sfx.play('achievement');
+  $('achPopIcon').innerHTML = next.iconHtml;
+  $('achPopHead').textContent = next.head;
+  $('achPopTitle').textContent = next.title;
+  $('achPopup').classList.add('show');
+  setTimeout(() => {
+    $('achPopup').classList.remove('show');
+    setTimeout(pumpAchPopup, 380);
+  }, 3800);
+}
+
+const raRuntime = new RetroAchievementsRuntime({
+  onUnlock: (ach) => {
+    const iconHtml = ach.badge
+      ? `<img src="${ach.badge}" alt="" style="width:100%;height:100%;object-fit:cover;border-radius:50%;" />`
+      : '🏆';
+    enqueueAchPopup({
+      iconHtml,
+      head: `RetroAchievements • +${ach.points} pts`,
+      title: ach.title
+    });
+  }
+});
+
+emu.onFrame = (wram) => raRuntime.tick(wram);
+
 async function unlockAchievement(id) {
   if (!state.activeProfile) return;
   const ach = ACHIEVEMENTS.find((a) => a.id === id);
@@ -1437,13 +1480,11 @@ async function unlockAchievement(id) {
   state.activeProfile.achievements = map;
   await db.saveProfile(state.activeProfile);
 
-  sfx.play('achievement');
-  $('achPopIcon').textContent = ach.icon;
-  $('achPopHead').textContent = `Conquista Desbloqueada • +${ach.points}G`;
-  $('achPopTitle').textContent = ach.title;
-  $('achPopup').classList.add('show');
-  clearTimeout(achTimer);
-  achTimer = setTimeout(() => $('achPopup').classList.remove('show'), 3600);
+  enqueueAchPopup({
+    iconHtml: ach.icon,
+    head: `Conquista Desbloqueada • +${ach.points}G`,
+    title: ach.title
+  });
 }
 
 function checkCollectionAchievements() {
@@ -2019,13 +2060,17 @@ async function loadRetroAchievementsForSelected() {
       statusEl.textContent = `Conectado como ${ra.user} • Nenhum conjunto oficial encontrado para esta ROM (MD5: ${md5.slice(0, 8)}...).`;
       return;
     }
-    statusEl.textContent = `Conectado como ${ra.user} • ${res.title || game.title}: ${res.achievements.length} troféus oficiais`;
-    res.achievements.slice(0, 40).forEach((a) => {
+    const list = (state.playingGame && raRuntime.activeList.length > 0)
+      ? raRuntime.activeList
+      : res.achievements;
+    const unlockedCount = list.filter((a) => a.unlocked).length;
+    statusEl.textContent = `Conectado como ${ra.user} • ${res.title || game.title}: ${unlockedCount}/${list.length} desbloqueadas`;
+    list.slice(0, 60).forEach((a) => {
       const row = document.createElement('div');
-      row.className = 'ach-row';
+      row.className = 'ach-row' + (a.unlocked ? ' unlocked' : '');
       row.innerHTML = `
-        <div class="ach-ico">${a.badge ? `<img src="${a.badge}" alt="" style="width:28px;height:28px;border-radius:6px;" />` : '🏆'}</div>
-        <div class="ach-info"><strong>${a.title}</strong><small>${a.desc}</small></div>
+        <div class="ach-ico">${a.badge ? `<img src="${a.badge}" alt="" style="width:28px;height:28px;border-radius:6px;${a.unlocked ? '' : 'filter:grayscale(1) opacity(0.55);'}" />` : (a.unlocked ? '🏆' : '🔒')}</div>
+        <div class="ach-info"><strong>${a.unlocked ? '✓ ' : ''}${a.title}</strong><small>${a.desc}</small></div>
         <div class="ach-pts">+${a.points}</div>
       `;
       listEl.appendChild(row);

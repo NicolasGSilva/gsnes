@@ -1,5 +1,7 @@
-// GSNES RetroAchievements Client (v2.0.0)
-// Pure-JS MD5 for headerless SNES ROM hashing + official RetroAchievements API lookup
+// GSNES RetroAchievements Real-Time Engine (v2.1.0)
+// - Pure-JS MD5 SNES ROM hashing
+// - Official RetroAchievements API login, game patch, unlocks & award submission
+// - Live SNES WRAM MemAddr evaluator triggering real-time Xbox-style unlock pop-ups!
 
 function md5Bytes(data) {
   const k = new Uint32Array(64);
@@ -15,11 +17,9 @@ function md5Bytes(data) {
   const buf = new Uint8Array(padLen);
   buf.set(data);
   buf[origLen] = 0x80;
-  const bitLenLo = (origLen << 3) >>> 0;
-  const bitLenHi = (origLen >>> 29) >>> 0;
   const dv = new DataView(buf.buffer);
-  dv.setUint32(padLen - 8, bitLenLo, true);
-  dv.setUint32(padLen - 4, bitLenHi, true);
+  dv.setUint32(padLen - 8, (origLen << 3) >>> 0, true);
+  dv.setUint32(padLen - 4, (origLen >>> 29) >>> 0, true);
 
   let a0 = 0x67452301, b0 = 0xefcdab89, c0 = 0x98badcfe, d0 = 0x10325476;
   const M = new Uint32Array(16);
@@ -60,33 +60,257 @@ export async function loginRetroAchievements(username, password) {
   if (!resp.ok) throw new Error(`Erro HTTP ${resp.status} ao conectar ao RetroAchievements.`);
   const data = await resp.json();
   if (!data.Success) throw new Error(data.Error || 'Usuário ou senha inválidos no RetroAchievements.');
-  return {
-    user: data.User || u,
-    token: data.Token,
-    score: data.Score || 0
-  };
+  return { user: data.User || u, token: data.Token, score: data.Score || 0 };
+}
+
+export async function awardRetroAchievement(user, token, achId) {
+  if (!user || !token || !achId) return false;
+  try {
+    const url = `https://retroachievements.org/dorequest.php?r=awardachievement&u=${encodeURIComponent(user)}&t=${encodeURIComponent(token)}&a=${achId}&h=0`;
+    const resp = await fetch(url);
+    return resp.ok;
+  } catch {
+    return false;
+  }
 }
 
 export async function fetchGameRetroAchievements(user, token, md5Hash) {
   if (!user || !token || !md5Hash) return null;
   const idResp = await fetch(`https://retroachievements.org/dorequest.php?r=gameid&m=${encodeURIComponent(md5Hash)}`);
   const idData = await idResp.json();
-  if (!idData?.GameID) return { gameId: 0, title: null, achievements: [] };
+  if (!idData?.GameID) return { gameId: 0, title: null, achievements: [], unlockedIds: new Set() };
 
-  const patchResp = await fetch(
-    `https://retroachievements.org/dorequest.php?r=patch&u=${encodeURIComponent(user)}&t=${encodeURIComponent(token)}&g=${idData.GameID}`
-  );
+  const [patchResp, unlocksResp] = await Promise.all([
+    fetch(`https://retroachievements.org/dorequest.php?r=patch&u=${encodeURIComponent(user)}&t=${encodeURIComponent(token)}&g=${idData.GameID}`),
+    fetch(`https://retroachievements.org/dorequest.php?r=unlocks&u=${encodeURIComponent(user)}&t=${encodeURIComponent(token)}&g=${idData.GameID}&h=0`).catch(() => null)
+  ]);
+
   const patchData = await patchResp.json();
-  const list = (patchData?.PatchData?.Achievements || []).map((a) => ({
-    id: a.ID,
-    title: a.Title,
-    desc: a.Description,
-    points: a.Points || 0,
-    badge: a.BadgeName ? `https://media.retroachievements.org/Badge/${a.BadgeName}.png` : null
-  }));
+  let unlockedIds = new Set();
+  if (unlocksResp && unlocksResp.ok) {
+    try {
+      const uData = await unlocksResp.json();
+      unlockedIds = new Set((uData?.UserUnlocks || []).map((n) => Number(n)));
+    } catch (_) {}
+  }
+
+  const list = (patchData?.PatchData?.Achievements || [])
+    .filter((a) => !a.Flags || a.Flags === 3) // Official core achievements (Flags 3)
+    .map((a) => ({
+      id: Number(a.ID),
+      title: a.Title,
+      desc: a.Description,
+      points: a.Points || 0,
+      memAddr: a.MemAddr || '',
+      unlocked: unlockedIds.has(Number(a.ID)),
+      badge: a.BadgeName ? `https://media.retroachievements.org/Badge/${a.BadgeName}.png` : null
+    }));
+
   return {
     gameId: idData.GameID,
     title: patchData?.PatchData?.Title || null,
-    achievements: list
+    achievements: list,
+    unlockedIds
   };
+}
+
+// =========================================================================
+// LIVE SNES WRAM MEMADDR EVALUATOR (triggers real-time pop-ups during play!)
+// =========================================================================
+function parseOperand(raw) {
+  let s = (raw || '').trim();
+  let delta = false;
+  if (s.startsWith('d') || s.startsWith('p')) { delta = true; s = s.slice(1); }
+  if (s.startsWith('0x') || s.startsWith('0X')) {
+    const body = s.slice(2);
+    const ch = body[0];
+    let size = '16';
+    let hex = body;
+    if ('Hh '.includes(ch)) { size = ch === ' ' ? '16' : '8'; hex = body.slice(1); }
+    else if (ch === 'X' || ch === 'x') { size = '32'; hex = body.slice(1); }
+    else if (ch === 'L' || ch === 'l') { size = 'lo4'; hex = body.slice(1); }
+    else if (ch === 'U' || ch === 'u') { size = 'hi4'; hex = body.slice(1); }
+    else if ('MNOPQRST'.includes(ch.toUpperCase())) { size = 'bit' + 'MNOPQRST'.indexOf(ch.toUpperCase()); hex = body.slice(1); }
+    return { type: 'mem', delta, size, addr: parseInt(hex, 16) || 0 };
+  }
+  if (s.startsWith('h') || s.startsWith('H')) return { type: 'val', val: parseInt(s.slice(1), 16) || 0 };
+  return { type: 'val', val: parseInt(s, 10) || 0 };
+}
+
+function readOperand(op, wram, prevWram) {
+  if (op.type === 'val') return op.val;
+  const mem = op.delta ? prevWram : wram;
+  if (!mem || op.addr < 0 || op.addr >= mem.length) return 0;
+  const a = op.addr;
+  switch (op.size) {
+    case '8': return mem[a];
+    case '16': return mem[a] | ((mem[a + 1] || 0) << 8);
+    case '32': return (mem[a] | ((mem[a + 1] || 0) << 8) | ((mem[a + 2] || 0) << 16) | ((mem[a + 3] || 0) << 24)) >>> 0;
+    case 'lo4': return mem[a] & 0x0f;
+    case 'hi4': return (mem[a] >> 4) & 0x0f;
+    default:
+      if (op.size.startsWith('bit')) {
+        const b = parseInt(op.size.slice(3), 10);
+        return (mem[a] >> b) & 1;
+      }
+      return mem[a];
+  }
+}
+
+function parseCondition(raw) {
+  let s = raw.trim();
+  let flag = '';
+  const colon = s.indexOf(':');
+  if (colon > 0 && colon <= 2) {
+    flag = s.slice(0, colon).toUpperCase();
+    s = s.slice(colon + 1);
+  }
+  // Ignore unsupported complex chain flags (A:, B:, I:, K:, M:, N:, O:, Q:, T:, Z:) safely
+  if (flag && flag !== 'R' && flag !== 'P') return null;
+
+  let targetHits = 0;
+  const hitM = s.match(/[.(](\d+)[.)]?$/);
+  if (hitM) {
+    targetHits = parseInt(hitM[1], 10) || 0;
+    s = s.slice(0, hitM.index);
+  }
+
+  const m = s.match(/^(.+?)(==|!=|<=|>=|=|<|>)(.+)$/);
+  if (!m) return null;
+  return {
+    flag,
+    lhs: parseOperand(m[1]),
+    op: m[2] === '=' ? '==' : m[2],
+    rhs: parseOperand(m[3]),
+    targetHits,
+    hits: 0
+  };
+}
+
+function evalOp(a, op, b) {
+  switch (op) {
+    case '==': return a === b;
+    case '!=': return a !== b;
+    case '<': return a < b;
+    case '<=': return a <= b;
+    case '>': return a > b;
+    case '>=': return a >= b;
+    default: return false;
+  }
+}
+
+function compileMemAddr(memAddr) {
+  if (!memAddr) return null;
+  const groupStrs = memAddr.split('S');
+  const groups = [];
+  for (const gs of groupStrs) {
+    const conds = [];
+    for (const cs of gs.split('_')) {
+      if (!cs.trim()) continue;
+      const c = parseCondition(cs);
+      if (!c) return null; // skip unsupported complex achievements rather than false-triggering
+      conds.push(c);
+    }
+    if (conds.length > 0) groups.push(conds);
+  }
+  return groups.length > 0 ? groups : null;
+}
+
+export class RetroAchievementsRuntime {
+  constructor({ onUnlock }) {
+    this.onUnlock = onUnlock;
+    this.user = null;
+    this.token = null;
+    this.gameId = 0;
+    this.activeList = [];
+    this.prevWram = null;
+    this.warmupFrames = 0;
+  }
+
+  reset() {
+    this.gameId = 0;
+    this.activeList = [];
+    this.prevWram = null;
+    this.warmupFrames = 0;
+  }
+
+  async startForGame(user, token, romBytes) {
+    this.reset();
+    if (!user || !token || !romBytes) return null;
+    this.user = user;
+    this.token = token;
+    const md5 = hashSnesRomMd5(romBytes);
+    const data = await fetchGameRetroAchievements(user, token, md5);
+    if (!data || !data.gameId) return data;
+
+    this.gameId = data.gameId;
+    this.warmupFrames = 90; // wait 1.5s after boot before evaluating triggers
+    this.activeList = data.achievements.map((a) => ({
+      ...a,
+      groups: a.unlocked ? null : compileMemAddr(a.memAddr)
+    }));
+    return data;
+  }
+
+  tick(wram) {
+    if (!wram || wram.length === 0 || this.activeList.length === 0) return;
+    if (!this.prevWram || this.prevWram.length !== wram.length) {
+      this.prevWram = new Uint8Array(wram);
+      return;
+    }
+    if (this.warmupFrames > 0) {
+      this.warmupFrames--;
+      this.prevWram.set(wram);
+      return;
+    }
+
+    for (const ach of this.activeList) {
+      if (ach.unlocked || !ach.groups) continue;
+
+      const evalGroup = (conds) => {
+        let paused = false;
+        let reset = false;
+        for (const c of conds) {
+          const ok = evalOp(readOperand(c.lhs, wram, this.prevWram), c.op, readOperand(c.rhs, wram, this.prevWram));
+          if (c.flag === 'P' && ok) paused = true;
+          if (c.flag === 'R' && ok) reset = true;
+        }
+        if (reset) {
+          for (const c of conds) c.hits = 0;
+          return false;
+        }
+        if (paused) return false;
+        let allMet = true;
+        for (const c of conds) {
+          if (c.flag === 'R' || c.flag === 'P') continue;
+          const ok = evalOp(readOperand(c.lhs, wram, this.prevWram), c.op, readOperand(c.rhs, wram, this.prevWram));
+          if (c.targetHits > 0) {
+            if (ok && c.hits < c.targetHits) c.hits++;
+            if (c.hits < c.targetHits) allMet = false;
+          } else if (!ok) {
+            allMet = false;
+          }
+        }
+        return allMet;
+      };
+
+      const coreOk = evalGroup(ach.groups[0]);
+      let altsOk = true;
+      if (ach.groups.length > 1) {
+        altsOk = false;
+        for (let i = 1; i < ach.groups.length; i++) {
+          if (evalGroup(ach.groups[i])) { altsOk = true; break; }
+        }
+      }
+
+      if (coreOk && altsOk) {
+        ach.unlocked = true;
+        ach.groups = null;
+        awardRetroAchievement(this.user, this.token, ach.id);
+        this.onUnlock?.(ach);
+      }
+    }
+
+    this.prevWram.set(wram);
+  }
 }

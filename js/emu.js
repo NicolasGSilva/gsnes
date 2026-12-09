@@ -373,6 +373,11 @@ export class GsnesEmulator {
       this.core._gsnes_set_input(0, m0);
       this.core._gsnes_set_input(1, this.inputMasks[1]);
       this.core._gsnes_run_frame();
+      if (this.onFrame && this.core._gsnes_wram_ptr && this.core._gsnes_wram_size) {
+        const wSz = this.core._gsnes_wram_size();
+        const wPtr = this.core._gsnes_wram_ptr();
+        if (wPtr && wSz > 0) this.onFrame(this.core.HEAPU8.subarray(wPtr, wPtr + wSz));
+      }
       if (ran === 0 || this.fastForward <= 1) this.pushAudioFromCore();
       ran++;
 
