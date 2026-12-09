@@ -3,6 +3,7 @@ name: Build GSNES Android APK & Play Store AAB
 on:
   push:
     branches: [ main ]
+    tags: [ 'v*' ]
   workflow_dispatch:
 
 permissions:
@@ -196,13 +197,25 @@ jobs:
             GSNES.apk
             GSNES.aab
 
-      - name: Publish Direct Download in GitHub Releases (latest)
+      - name: Publish Rolling Latest Release (Direct Link)
         uses: softprops/action-gh-release@v2
         with:
           tag_name: latest
-          name: GSNES v2.0.2 — Landscape Video & Permanent Signature Fix (APK & AAB)
-          body: "GSNES v2.0.2: correção definitiva da tela preta em modo horizontal (fundo opaco do overlay touch nos temas bloqueando o vídeo) + assinatura permanente CN=GSNES Mobile verificada no CI!"
+          name: GSNES v2.0.2 — Latest (APK & AAB)
+          body: "Download direto sempre atualizado do GSNES (assinatura permanente CN=GSNES Mobile). Para versões arquivadas anteriores, consulte as tags v* na aba Releases."
           files: |
             GSNES.apk
             GSNES.aab
           make_latest: true
+
+      - name: Publish Permanent Versioned Release (on v* tags)
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.ref_name }}
+          name: GSNES ${{ github.ref_name }} (APK & AAB)
+          generate_release_notes: true
+          files: |
+            GSNES.apk
+            GSNES.aab
+          make_latest: false
