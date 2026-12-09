@@ -51,24 +51,65 @@ export function hashSnesRomMd5(romBytes) {
   return md5Bytes(romBytes);
 }
 
+const RA_DEFAULT_ENDPOINT = 'https://retroachievements.org/dorequest.php';
+
+export function getRaEndpoint() {
+  try {
+    const custom = (localStorage.getItem('gsnes_ra_relay') || '').trim();
+    if (custom && /^https?:\/\//i.test(custom)) return custom.replace(/\/+$/, '');
+  } catch (_) {}
+  return RA_DEFAULT_ENDPOINT;
+}
+
+export function setRaEndpoint(url) {
+  try {
+    const clean = (url || '').trim();
+    if (clean) localStorage.setItem('gsnes_ra_relay', clean);
+    else localStorage.removeItem('gsnes_ra_relay');
+  } catch (_) {}
+}
+
+async function raGet(queryString) {
+  const url = `${getRaEndpoint()}?${queryString}`;
+  const capHttp = typeof window !== 'undefined' && window.Capacitor?.Plugins?.CapacitorHttp;
+  if (capHttp && typeof capHttp.get === 'function') {
+    const res = await capHttp.get({
+      url,
+      headers: { 'User-Agent': 'GSNES/2.1.0' }
+    });
+    if (res.status < 200 || res.status >= 300) {
+      throw new Error(`Erro HTTP ${res.status} ao conectar ao RetroAchievements.`);
+    }
+    return typeof res.data === 'string' ? JSON.parse(res.data) : res.data;
+  }
+
+  let resp;
+  try {
+    resp = await fetch(url);
+  } catch (err) {
+    throw new Error(
+      'O navegador bloqueou o acesso direto ao retroachievements.org (CORS). ' +
+      'No aplicativo Android (APK) a conexão é nativa e direta; no navegador de PC é necessário um Relay CORS (Cloudflare Worker).'
+    );
+  }
+  if (!resp.ok) throw new Error(`Erro HTTP ${resp.status} ao conectar ao RetroAchievements.`);
+  return await resp.json();
+}
+
 export async function loginRetroAchievements(username, password) {
   const u = (username || '').trim();
   const p = (password || '').trim();
   if (!u || !p) throw new Error('Informe usuário e senha do RetroAchievements.');
-  const url = `https://retroachievements.org/dorequest.php?r=login&u=${encodeURIComponent(u)}&p=${encodeURIComponent(p)}`;
-  const resp = await fetch(url);
-  if (!resp.ok) throw new Error(`Erro HTTP ${resp.status} ao conectar ao RetroAchievements.`);
-  const data = await resp.json();
-  if (!data.Success) throw new Error(data.Error || 'Usuário ou senha inválidos no RetroAchievements.');
+  const data = await raGet(`r=login&u=${encodeURIComponent(u)}&p=${encodeURIComponent(p)}`);
+  if (!data?.Success) throw new Error(data?.Error || 'Usuário ou senha inválidos no RetroAchievements.');
   return { user: data.User || u, token: data.Token, score: data.Score || 0 };
 }
 
 export async function awardRetroAchievement(user, token, achId) {
   if (!user || !token || !achId) return false;
   try {
-    const url = `https://retroachievements.org/dorequest.php?r=awardachievement&u=${encodeURIComponent(user)}&t=${encodeURIComponent(token)}&a=${achId}&h=0`;
-    const resp = await fetch(url);
-    return resp.ok;
+    const data = await raGet(`r=awardachievement&u=${encodeURIComponent(user)}&t=${encodeURIComponent(token)}&a=${achId}&h=0`);
+    return !!data?.Success;
   } catch {
     return false;
   }
@@ -76,23 +117,15 @@ export async function awardRetroAchievement(user, token, achId) {
 
 export async function fetchGameRetroAchievements(user, token, md5Hash) {
   if (!user || !token || !md5Hash) return null;
-  const idResp = await fetch(`https://retroachievements.org/dorequest.php?r=gameid&m=${encodeURIComponent(md5Hash)}`);
-  const idData = await idResp.json();
+  const idData = await raGet(`r=gameid&m=${encodeURIComponent(md5Hash)}`);
   if (!idData?.GameID) return { gameId: 0, title: null, achievements: [], unlockedIds: new Set() };
 
-  const [patchResp, unlocksResp] = await Promise.all([
-    fetch(`https://retroachievements.org/dorequest.php?r=patch&u=${encodeURIComponent(user)}&t=${encodeURIComponent(token)}&g=${idData.GameID}`),
-    fetch(`https://retroachievements.org/dorequest.php?r=unlocks&u=${encodeURIComponent(user)}&t=${encodeURIComponent(token)}&g=${idData.GameID}&h=0`).catch(() => null)
+  const [patchData, uData] = await Promise.all([
+    raGet(`r=patch&u=${encodeURIComponent(user)}&t=${encodeURIComponent(token)}&g=${idData.GameID}`),
+    raGet(`r=unlocks&u=${encodeURIComponent(user)}&t=${encodeURIComponent(token)}&g=${idData.GameID}&h=0`).catch(() => null)
   ]);
 
-  const patchData = await patchResp.json();
-  let unlockedIds = new Set();
-  if (unlocksResp && unlocksResp.ok) {
-    try {
-      const uData = await unlocksResp.json();
-      unlockedIds = new Set((uData?.UserUnlocks || []).map((n) => Number(n)));
-    } catch (_) {}
-  }
+  const unlockedIds = new Set((uData?.UserUnlocks || []).map((n) => Number(n)));
 
   const list = (patchData?.PatchData?.Achievements || [])
     .filter((a) => !a.Flags || a.Flags === 3) // Official core achievements (Flags 3)
