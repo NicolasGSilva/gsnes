@@ -1707,8 +1707,72 @@ $('btnConfirmQuitApp').addEventListener('click', async () => {
 });
 
 // =========================================================================
-// ABOUT, LICENSES & FIRST-RUN ONBOARDING (v1.0.0)
+// ABOUT, LICENSES & INTERACTIVE MINI TUTORIAL (v1.0.2)
 // =========================================================================
+const TUTORIAL_SLIDES = [
+  {
+    title: '1. Sua Biblioteca & Nuvem',
+    items: [
+      '<strong>Adicionar jogos (+):</strong> toque no botão <code>+</code> no topo para importar arquivos <code>.sfc</code>, <code>.smc</code> ou <code>.zip</code> com capas automáticas.',
+      '<strong>Pasta &amp; Nuvem (☁):</strong> vincule uma pasta do celular em <em>Configurações → Dados</em> ou conecte seu próprio OneDrive / Google Drive.',
+      '<strong>Aviso Legal:</strong> o GSNES não inclui jogos; use suas próprias cópias legais ou homebrews.'
+    ]
+  },
+  {
+    title: '2. Controles Touch, Teclado & BT',
+    items: [
+      '<strong>Multi-Touch Pro:</strong> aperte vários botões ao mesmo tempo ou deslize o polegar entre <code>Y+B</code>, <code>A</code> e <code>X</code> sem travar.',
+      '<strong>Personalize tudo:</strong> escolha o formato dos botões (<em>Clássico, Moderno ou Símbolos</em>), ative Vibração Tátil ou edite a posição na tela.',
+      '<strong>Controle Bluetooth (1P e 2P):</strong> ao conectar, o touch some sozinho (e volta ao desconectar). Use <code>L2</code> para Rewind e <code>R2</code> para Fast-Forward.'
+    ]
+  },
+  {
+    title: '3. Durante o Jogo (Menu Guia)',
+    items: [
+      '<strong>Abrir Menu Guia:</strong> toque em <code>☰ Menu</code> no topo, pressione <code>Esc</code> no PC ou <strong>arraste para voltar</strong> no Android (nunca fecha o jogo por acidente!).',
+      '<strong>Save States &amp; Quick Resume:</strong> 6 slots com miniatura + salvamento automático ao sair.',
+      '<strong>Geral vs. Por Jogo:</strong> ajustes no Menu Guia valem só para o jogo atual; ajustes nas Configurações Gerais valem para todos.'
+    ]
+  },
+  {
+    title: '4. Visual, Conquistas & Backup',
+    items: [
+      '<strong>5 Interfaces &amp; Wallpapers:</strong> troque entre <em>Aurora Classic, Neon Handheld, Horizon Glass, Deck Dark e Series Blade</em> em <em>Configurações → Interface</em>.',
+      '<strong>Saves Protegidos:</strong> no APK Android seus dados ficam salvos fora do cache, e você ainda pode fazer <strong>Exportar/Restaurar Backup (.json)</strong>.',
+      '<strong>Rever quando quiser:</strong> basta abrir <em>Configurações → Dados → Rever Mini Tutorial</em>.'
+    ]
+  }
+];
+
+let tutStep = 0;
+
+function renderTutorialSlide() {
+  const s = TUTORIAL_SLIDES[tutStep];
+  $('tutTitle').textContent = s.title;
+  $('tutStepLabel').textContent = `Passo ${tutStep + 1} de ${TUTORIAL_SLIDES.length}`;
+  $('tutBody').innerHTML = s.items.map((html) => `<div class="tut-item">&bull; ${html}</div>`).join('');
+  document.querySelectorAll('#tutDots .tut-dot').forEach((d, i) => d.classList.toggle('active', i === tutStep));
+  $('btnTutPrev').disabled = tutStep === 0;
+  $('btnTutPrev').style.opacity = tutStep === 0 ? '0.45' : '1';
+  $('btnFinishOnboarding').textContent = tutStep === TUTORIAL_SLIDES.length - 1 ? 'Começar!' : 'Próximo →';
+}
+
+function openTutorialModal(startStep = 0) {
+  tutStep = startStep;
+  $('chkHideTutorial').checked = localStorage.getItem('gsnes_hide_tutorial') === '1';
+  renderTutorialSlide();
+  $('modalOnboarding').classList.remove('hidden');
+}
+
+function closeTutorialModal() {
+  if ($('chkHideTutorial').checked) {
+    localStorage.setItem('gsnes_hide_tutorial', '1');
+  } else {
+    localStorage.removeItem('gsnes_hide_tutorial');
+  }
+  $('modalOnboarding').classList.add('hidden');
+}
+
 $('btnOpenAbout').addEventListener('click', () => {
   sfx.play('select');
   $('modalAbout').classList.remove('hidden');
@@ -1717,10 +1781,31 @@ $('btnCloseAbout').addEventListener('click', () => {
   sfx.play('back');
   $('modalAbout').classList.add('hidden');
 });
-$('btnFinishOnboarding').addEventListener('click', () => {
+$('btnOpenTutorial').addEventListener('click', () => {
+  $('modalGeneral').classList.add('hidden');
   sfx.play('select');
-  localStorage.setItem('gsnes_onboarded_v1', '1');
-  $('modalOnboarding').classList.add('hidden');
+  openTutorialModal(0);
+});
+$('btnTutPrev').addEventListener('click', () => {
+  if (tutStep > 0) {
+    tutStep--;
+    sfx.play('move');
+    renderTutorialSlide();
+  }
+});
+$('btnTutSkip').addEventListener('click', () => {
+  sfx.play('back');
+  closeTutorialModal();
+});
+$('btnFinishOnboarding').addEventListener('click', () => {
+  if (tutStep < TUTORIAL_SLIDES.length - 1) {
+    tutStep++;
+    sfx.play('move');
+    renderTutorialSlide();
+  } else {
+    sfx.play('select');
+    closeTutorialModal();
+  }
 });
 
 window.addEventListener('gsnesBack', () => {
@@ -1735,7 +1820,8 @@ window.addEventListener('gsnesBack', () => {
     if (el && !el.classList.contains('hidden')) {
       input.cancelCapture();
       sfx.play('back');
-      el.classList.add('hidden');
+      if (id === 'modalOnboarding') closeTutorialModal();
+      else el.classList.add('hidden');
       return;
     }
   }
@@ -1761,8 +1847,8 @@ async function boot() {
   state.profiles = await db.getProfiles();
   renderProfiles();
   showScreen('profiles');
-  if (!localStorage.getItem('gsnes_onboarded_v1')) {
-    $('modalOnboarding').classList.remove('hidden');
+  if (localStorage.getItem('gsnes_hide_tutorial') !== '1') {
+    openTutorialModal(0);
   }
 }
 

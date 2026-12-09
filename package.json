@@ -1,6 +1,6 @@
 {
   "name": "gsnes",
-  "version": "1.0.1",
+  "version": "1.0.2",
   "private": true,
   "description": "GSNES — Console Portátil 16-bit (WebAssembly + PWA + Android APK/AAB)",
   "dependencies": {

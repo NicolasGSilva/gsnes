@@ -74,9 +74,9 @@ jobs:
           sed -i 's/<application /<application android:appCategory="game" android:isGame="true" android:requestLegacyExternalStorage="true" /' "$MANIFEST"
           sed -i '/<\/manifest>/i \    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />\n    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="32" />' "$MANIFEST"
 
-          # Set Semantic Version 1.0.1 (versionCode 101) in build.gradle
-          sed -i 's/versionCode 1/versionCode 101/' android/app/build.gradle
-          sed -i 's/versionName "1.0"/versionName "1.0.1"/' android/app/build.gradle
+          # Set Semantic Version 1.0.2 (versionCode 102) in build.gradle
+          sed -i 's/versionCode 1/versionCode 102/' android/app/build.gradle
+          sed -i 's/versionName "1.0"/versionName "1.0.2"/' android/app/build.gradle
 
           PKG_DIR="android/app/src/main/java/com/gsnes/mobile"
           mkdir -p "$PKG_DIR"
@@ -171,7 +171,7 @@ jobs:
       - name: Upload GSNES.apk & GSNES.aab Artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: GSNES-v1.0.1-Android-Builds
+          name: GSNES-v1.0.2-Android-Builds
           path: |
             GSNES.apk
             GSNES.aab
@@ -180,8 +180,8 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: latest
-          name: GSNES v1.0.1 — Official Icon Release (APK & AAB)
-          body: "GSNES v1.0.1 com o ícone oficial em alta resolução (PWA, Android Adaptive Icon e Play Store 512x512). Inclui GSNES.apk e GSNES.aab."
+          name: GSNES v1.0.2 — Stable Release (APK & AAB)
+          body: "GSNES v1.0.2 com ícone oficial GSNES Emulador e Mini Tutorial interativo (com opção Não mostrar novamente). Inclui GSNES.apk e GSNES.aab."
           files: |
             GSNES.apk
             GSNES.aab
